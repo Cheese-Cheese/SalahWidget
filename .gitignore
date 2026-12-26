@@ -1,0 +1,23 @@
+# Cache & runtime state
+salah.json
+*.cache
+*.log
+*.qslog
+
+# Backups & editor files
+*.bak
+*.salah.bak
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Python / tests
+__pycache__/
+*.pyc
+.pytest_cache/

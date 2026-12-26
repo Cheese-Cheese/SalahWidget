@@ -159,3 +159,6 @@ Found a bug? Open an issue or submit a pull request!
 
 ## Author
 Created by [Cheese-Cheese](https://github.com/Cheese-Cheese)
+
+## License
+[MIT](LICENSE)
