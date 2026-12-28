@@ -20,6 +20,36 @@ Item {
     property bool liveFetch: true           // Set false in preview tiles or secondary outputs
     property bool drawBackground: true      // Set false when embedded in an outer shell card
 
+    // Local Masjid Jamat (Iqamah) & Pre-Jamat Reminders
+    property bool showJamat: false
+    property var jamatTimes: ({
+        "Fajr": "",
+        "Dhuhr": "",
+        "Asr": "",
+        "Maghrib": "",
+        "Isha": ""
+    })
+    // Offset in minutes relative to jamat: 0 = off, negative = minutes BEFORE jamat (clamped -60..0)
+    property var reminderOffsets: ({
+        "Fajr": 0,
+        "Dhuhr": 0,
+        "Asr": 0,
+        "Maghrib": 0,
+        "Isha": 0
+    })
+    property bool enableNotifications: true
+    property bool reminderSoundEnabled: false
+    property string reminderSoundPath: ""   // Optional path to audio file (e.g. ~/.local/share/sounds/adhan.ogg)
+    property bool persistLocalPrefs: true   // Disabled by host adapters (e.g. Lucid) that persist via widgets.json
+    property string prefsCachePath: ""      // Defaults to ~/.cache/quickshell/salah-prefs.json if empty
+    property var fallbackJamatTimes: null   // Optional sample jamat times for preview tiles
+
+    // Emitted when user modifies jamat/reminder on the card so host wrappers can persist changes
+    signal jamatTimeChanged(string prayer, string hhmm)
+    signal reminderOffsetChanged(string prayer, int offset)
+    signal editStarted()
+    signal editEnded()
+
     // Theme & Styling Tokens (Standalone Catppuccin Mocha defaults; overridden by host bindings)
     property color surfaceColor: "#1e1e2e"
     property color surfaceContainerColor: "#262637"
@@ -44,6 +74,13 @@ Item {
     readonly property string resolvedCacheDir: {
         const idx = root.resolvedCachePath.lastIndexOf("/");
         return idx > 0 ? root.resolvedCachePath.slice(0, idx) : ".";
+    }
+    readonly property string resolvedPrefsPath: root.prefsCachePath !== ""
+        ? root.prefsCachePath
+        : root.homeDir + "/.cache/quickshell/salah-prefs.json"
+    readonly property string resolvedPrefsDir: {
+        const idx = root.resolvedPrefsPath.lastIndexOf("/");
+        return idx > 0 ? root.resolvedPrefsPath.slice(0, idx) : ".";
     }
 
     // Active query identity for cache validation
@@ -135,23 +172,51 @@ Item {
     property string errorText: ""
     property bool _pendingWrite: false
     property string _pendingPayload: ""
+    property bool _pendingPrefsWrite: false
+    property string _pendingPrefsPayload: ""
+    property bool _prefsLoaded: false
     property bool _initialized: false
     property real _spinAngle: 0
+    property string editingPrayer: ""
+    property var _firedReminders: ({})
+    property bool hasNotifySend: false
+    property string detectedSoundPlayer: ""
+    property bool toolCheckDone: false
+
+    readonly property string soundStatusText: {
+        if (!root.toolCheckDone)
+            return "Checking audio player...";
+        if (root.detectedSoundPlayer === "")
+            return "No audio player found (install pipewire or pulseaudio-utils)";
+        if (root.reminderSoundPath.trim() !== "")
+            return "Using " + root.detectedSoundPlayer;
+        if (root.detectedSoundPlayer === "canberra-gtk-play")
+            return "Using canberra-gtk-play (system bell)";
+        return "Using " + root.detectedSoundPlayer + " (default bell)";
+    }
 
     readonly property bool hasTimings: root.timings !== null && typeof root.timings.Fajr === "string"
     readonly property bool cacheMatchesToday: root.hasTimings && root.locationTimezone !== "" && root.cachedDateKey === root.todayKey && root.cachedQueryKey === root.queryKey
     readonly property bool showingStale: root.liveFetch && root.hasTimings && !root.cacheMatchesToday && root.errorText !== ""
 
     // Next-prayer calculation derived from current minute-of-day in the target location's timezone
-    readonly property var nextInfo: root.computeNextPrayer(root.timings, root.now, root.locationOffsetMin, root.hasLocationOffset)
+    readonly property var nextInfo: root.computeNextPrayer(
+        root.timings,
+        root.now,
+        root.locationOffsetMin,
+        root.hasLocationOffset,
+        root.jamatTimes,
+        root.showJamat
+    )
     readonly property string nextPrayerName: root.nextInfo.name
     readonly property string nextPrayerTime: root.nextInfo.time
+    readonly property bool nextIsJamat: root.nextInfo.isJamat === true
     readonly property int nextPrayerDiff: root.nextInfo.diff
     readonly property bool nextIsTomorrow: root.nextInfo.tomorrow
     readonly property string countdownText: root.formatCountdown(root.nextPrayerDiff)
 
-    implicitWidth: 300
-    implicitHeight: 340
+    implicitWidth: root.showJamat ? 396 : 300
+    implicitHeight: root.showJamat ? 372 : 340
 
     function localDateKey(d, offsetMin, hasOffset) {
         if (hasOffset) {
@@ -241,11 +306,310 @@ Item {
         return m === 0 ? "in " + h + "h" : "in " + h + "h " + m + "m";
     }
 
-    function computeNextPrayer(t, currentDate, offsetMin, hasOffset) {
+    function formatTimeInput(raw, prevRaw, is12Hour) {
+        const s = String(raw || "");
+        const prev = String(prevRaw || "");
+        const deleting = s.length < prev.length;
+        const filtered = s.replace(/[^0-9:]/g, "");
+        let out = "";
+        let seenColon = false;
+        for (let i = 0; i < filtered.length; i++) {
+            const ch = filtered[i];
+            if (ch === ":") {
+                // Keep at most one colon (ignore leading or duplicate colons)
+                if (!seenColon && out.length > 0 && out.length <= 2) {
+                    out += ":";
+                    seenColon = true;
+                }
+                continue;
+            }
+            out += ch;
+        }
+        if (seenColon) {
+            const parts = out.split(":");
+            const hh = parts[0].slice(0, 2);
+            const mm = (parts[1] || "").slice(0, 2);
+            return hh + ":" + mm;
+        }
+        const digits = out.slice(0, 4);
+        if (digits.length === 0)
+            return "";
+        // Smart auto-colon only when typing forward (never trap backspace!)
+        if (!deleting) {
+            if (digits.length === 1) {
+                const d0 = parseInt(digits, 10);
+                if (d0 >= 3 || (is12Hour && d0 === 2))
+                    return digits + ":";
+                return digits;
+            }
+            if (digits.length === 2) {
+                const hh = parseInt(digits, 10);
+                return hh <= 23 ? (digits + ":") : (digits.charAt(0) + ":" + digits.charAt(1));
+            }
+        }
+        if (digits.length <= 2)
+            return digits;
+        return digits.slice(0, digits.length - 2) + ":" + digits.slice(-2);
+    }
+
+    function formatEditableTime(hhmm) {
+        const mins = root.toMinutes(hhmm);
+        if (mins < 0)
+            return "";
+        const h = Math.floor(mins / 60);
+        const m = String(mins % 60).padStart(2, "0");
+        if (!root.use12Hour)
+            return String(h).padStart(2, "0") + ":" + m;
+        return ((h % 12) || 12) + ":" + m;
+    }
+
+    function resolveHourForPrayer(h, min, prayer) {
+        if (h === 0 || h >= 13)
+            return h; // Explicitly 24-hour format
+        const amHour = h === 12 ? 0 : h;
+        const pmHour = h === 12 ? 12 : h + 12;
+        if (prayer === "Fajr")
+            return amHour;
+        const startStr = root.timings && root.timings[prayer] ? root.timings[prayer] : "";
+        const startMin = root.toMinutes(startStr);
+        if (startMin >= 0) {
+            const amTotal = amHour * 60 + min;
+            const pmTotal = pmHour * 60 + min;
+            const dAm = Math.min(Math.abs(amTotal - startMin), 1440 - Math.abs(amTotal - startMin));
+            const dPm = Math.min(Math.abs(pmTotal - startMin), 1440 - Math.abs(pmTotal - startMin));
+            return dAm <= dPm ? amHour : pmHour;
+        }
+        return pmHour;
+    }
+
+    function normalizeJamatTime(raw, prayer) {
+        if (raw === undefined || raw === null)
+            return "";
+        const s = String(raw).trim();
+        if (s === "")
+            return "";
+        let h = -1;
+        let min = -1;
+        const colonMatch = s.match(/^(\d{1,2}):(\d{2})/);
+        if (colonMatch) {
+            h = parseInt(colonMatch[1], 10);
+            min = parseInt(colonMatch[2], 10);
+        } else {
+            const digits = s.replace(/[^0-9]/g, "");
+            if (digits.length === 3) {
+                h = parseInt(digits.slice(0, 1), 10);
+                min = parseInt(digits.slice(1, 3), 10);
+            } else if (digits.length === 4) {
+                h = parseInt(digits.slice(0, 2), 10);
+                min = parseInt(digits.slice(2, 4), 10);
+            } else {
+                return "";
+            }
+        }
+        if (isNaN(h) || isNaN(min) || h < 0 || h > 23 || min < 0 || min > 59)
+            return "";
+        if (prayer && prayer !== "")
+            h = root.resolveHourForPrayer(h, min, prayer);
+        return String(h).padStart(2, "0") + ":" + String(min).padStart(2, "0");
+    }
+
+    function getJamatTime(prayer) {
+        if (prayer === "Sunrise")
+            return "";
+        const map = root.jamatTimes;
+        if (map && map[prayer] !== undefined && String(map[prayer]).trim() !== "")
+            return root.normalizeJamatTime(map[prayer], prayer);
+        if (!root.liveFetch && root.fallbackJamatTimes && root.fallbackJamatTimes[prayer])
+            return root.normalizeJamatTime(root.fallbackJamatTimes[prayer], prayer);
+        return "";
+    }
+
+    function getReminderOffset(prayer) {
+        if (prayer === "Sunrise" || !root.reminderOffsets)
+            return 0;
+        const v = parseInt(root.reminderOffsets[prayer], 10);
+        if (isNaN(v))
+            return 0;
+        return Math.max(-60, Math.min(0, v));
+    }
+
+    function setJamatTime(prayer, rawText) {
+        if (prayer === "Sunrise")
+            return;
+        const norm = root.normalizeJamatTime(rawText, prayer);
+        const nextMap = Object.assign({}, root.jamatTimes || {});
+        if (String(nextMap[prayer] || "") === norm)
+            return;
+        nextMap[prayer] = norm;
+        root.jamatTimes = nextMap;
+        root.jamatTimeChanged(prayer, norm);
+        root.savePrefs();
+    }
+
+    function adjustReminder(prayer, delta) {
+        if (prayer === "Sunrise")
+            return;
+        const current = root.getReminderOffset(prayer);
+        const next = Math.max(-60, Math.min(0, current + delta));
+        if (next === current)
+            return;
+        const nextMap = Object.assign({}, root.reminderOffsets || {});
+        nextMap[prayer] = next;
+        root.reminderOffsets = nextMap;
+        root.reminderOffsetChanged(prayer, next);
+        root.savePrefs();
+        if (root._initialized)
+            root.checkReminders(new Date());
+    }
+
+    function beginInlineEdit(prayer) {
+        if (prayer === "Sunrise" || !root.showJamat)
+            return;
+        root.editingPrayer = prayer;
+        root.editStarted();
+    }
+
+    function finishInlineEdit(prayer, rawText, shouldSave) {
+        if (shouldSave)
+            root.setJamatTime(prayer, rawText);
+        if (root.editingPrayer === prayer) {
+            root.editingPrayer = "";
+            root.editEnded();
+        }
+    }
+
+    function parsePrefsPayload(raw) {
+        if (!root.persistLocalPrefs || !raw || raw.trim() === "")
+            return;
+        try {
+            const p = JSON.parse(raw);
+            if (p && p.jamatTimes && typeof p.jamatTimes === "object") {
+                const jt = {};
+                for (let i = 0; i < root.obligatoryKeys.length; i++) {
+                    const k = root.obligatoryKeys[i];
+                    jt[k] = root.normalizeJamatTime(p.jamatTimes[k], k);
+                }
+                root.jamatTimes = jt;
+            }
+            if (p && p.reminderOffsets && typeof p.reminderOffsets === "object") {
+                const ro = {};
+                for (let i = 0; i < root.obligatoryKeys.length; i++) {
+                    const k = root.obligatoryKeys[i];
+                    const n = parseInt(p.reminderOffsets[k], 10);
+                    ro[k] = isNaN(n) ? 0 : Math.max(-60, Math.min(0, n));
+                }
+                root.reminderOffsets = ro;
+            }
+        } catch (e) {
+        }
+    }
+
+    function savePrefs() {
+        if (!root.persistLocalPrefs || !root.liveFetch)
+            return;
+        const payload = JSON.stringify({
+            "jamatTimes": root.jamatTimes,
+            "reminderOffsets": root.reminderOffsets
+        }, null, 2);
+        root._pendingPrefsPayload = payload;
+        root._pendingPrefsWrite = true;
+        if (!prefsMkdirProc.running) {
+            prefsMkdirProc.command = ["mkdir", "-p", root.resolvedPrefsDir];
+            prefsMkdirProc.running = true;
+        }
+    }
+
+    function expandHome(p) {
+        const s = String(p || "").trim();
+        if (s.startsWith("~/"))
+            return root.homeDir + s.slice(1);
+        return s;
+    }
+
+    function playReminderSound() {
+        if (!root.reminderSoundEnabled || root.detectedSoundPlayer === "")
+            return;
+        const player = root.detectedSoundPlayer;
+        const customPath = root.expandHome(root.reminderSoundPath);
+        const defaultBell = "/usr/share/sounds/freedesktop/stereo/bell.oga";
+        const filePath = customPath !== "" ? customPath : defaultBell;
+        if (player === "canberra-gtk-play") {
+            soundProc.command = customPath !== "" ? [player, "--file=" + customPath] : [player, "-i", "bell"];
+        } else if (player === "aplay") {
+            soundProc.command = [player, "-q", filePath];
+        } else {
+            soundProc.command = [player, filePath];
+        }
+        soundProc.running = false;
+        soundProc.running = true;
+    }
+
+    function sendTestNotification() {
+        if (!root.toolCheckDone && root.liveFetch) {
+            toolProbeProc.running = true;
+        }
+        if (root.hasNotifySend) {
+            notifyProc.command = [
+                "notify-send",
+                "-a", "SalahWidget",
+                "-u", "normal",
+                "SalahWidget Reminder Test",
+                root.reminderSoundEnabled && root.detectedSoundPlayer !== ""
+                    ? "Notifications & sound (" + root.detectedSoundPlayer + ") are working."
+                    : "Desktop notifications are working."
+            ];
+            notifyProc.running = false;
+            notifyProc.running = true;
+        }
+        root.playReminderSound();
+    }
+
+    function checkReminders(currentDate) {
+        if (!root.liveFetch || !root.enableNotifications || !root.showJamat)
+            return;
+        const nowMin = root.nowMinutesInZone(currentDate, root.locationOffsetMin, root.hasLocationOffset);
+        for (let i = 0; i < root.obligatoryKeys.length; i++) {
+            const name = root.obligatoryKeys[i];
+            const jamat = root.getJamatTime(name);
+            if (jamat === "")
+                continue;
+            const offset = root.getReminderOffset(name);
+            if (offset >= 0)
+                continue;
+            const jamatMin = root.toMinutes(jamat);
+            if (jamatMin < 0)
+                continue;
+            const triggerMin = jamatMin + offset;
+            if (triggerMin < 0)
+                continue;
+            const dedupeKey = root.todayKey + "|" + name + "|" + jamat + "|" + offset;
+            if (nowMin === triggerMin && !root._firedReminders[dedupeKey]) {
+                const updated = Object.assign({}, root._firedReminders);
+                updated[dedupeKey] = true;
+                root._firedReminders = updated;
+                if (root.hasNotifySend) {
+                    const minsBefore = Math.abs(offset);
+                    notifyProc.command = [
+                        "notify-send",
+                        "-a", "SalahWidget",
+                        "-u", "normal",
+                        name + " Jamat in " + minsBefore + " min",
+                        "Jamat at " + root.formatDisplayTime(jamat)
+                    ];
+                    notifyProc.running = false;
+                    notifyProc.running = true;
+                }
+                root.playReminderSound();
+            }
+        }
+    }
+
+    function computeNextPrayer(t, currentDate, offsetMin, hasOffset, jamatMap, showJamatFlag) {
         if (!t || !t.Fajr || !t.Dhuhr || !t.Asr || !t.Maghrib || !t.Isha) {
             return {
                 "name": "",
                 "time": "",
+                "isJamat": false,
                 "diff": -1,
                 "tomorrow": false
             };
@@ -253,20 +617,37 @@ Item {
         const nowMin = root.nowMinutesInZone(currentDate, offsetMin, hasOffset);
         for (let i = 0; i < root.obligatoryKeys.length; i++) {
             const name = root.obligatoryKeys[i];
-            const pMin = root.toMinutes(t[name]);
-            if (pMin >= nowMin) {
+            const rawJamat = showJamatFlag && jamatMap ? root.normalizeJamatTime(jamatMap[name], name) : "";
+            const fallbackJamat = showJamatFlag && !root.liveFetch && root.fallbackJamatTimes
+                ? root.normalizeJamatTime(root.fallbackJamatTimes[name], name)
+                : "";
+            const jamatStr = rawJamat !== "" ? rawJamat : fallbackJamat;
+            const jamatMin = root.toMinutes(jamatStr);
+            const startMin = root.toMinutes(t[name]);
+            const targetMin = jamatMin >= 0 ? jamatMin : startMin;
+            const targetStr = jamatMin >= 0 ? jamatStr : t[name];
+            if (targetMin >= nowMin) {
                 return {
                     "name": name,
-                    "time": t[name],
-                    "diff": pMin - nowMin,
+                    "time": targetStr,
+                    "isJamat": jamatMin >= 0,
+                    "diff": targetMin - nowMin,
                     "tomorrow": false
                 };
             }
         }
-        const fajrMin = root.toMinutes(t.Fajr);
+        const rawFajrJ = showJamatFlag && jamatMap ? root.normalizeJamatTime(jamatMap.Fajr, "Fajr") : "";
+        const fallbackFajrJ = showJamatFlag && !root.liveFetch && root.fallbackJamatTimes
+            ? root.normalizeJamatTime(root.fallbackJamatTimes.Fajr, "Fajr")
+            : "";
+        const fajrJStr = rawFajrJ !== "" ? rawFajrJ : fallbackFajrJ;
+        const fajrJMin = root.toMinutes(fajrJStr);
+        const fajrMin = fajrJMin >= 0 ? fajrJMin : root.toMinutes(t.Fajr);
+        const fajrStr = fajrJMin >= 0 ? fajrJStr : t.Fajr;
         return {
             "name": "Fajr",
-            "time": t.Fajr,
+            "time": fajrStr,
+            "isJamat": fajrJMin >= 0,
             "diff": fajrMin >= 0 ? (1440 - nowMin + fajrMin) : -1,
             "tomorrow": true
         };
@@ -277,7 +658,9 @@ Item {
             return false;
         if (root.nextIsTomorrow)
             return true;
-        const pMin = root.toMinutes(root.timings[key]);
+        const jamatStr = root.showJamat ? root.getJamatTime(key) : "";
+        const targetStr = jamatStr !== "" ? jamatStr : root.timings[key];
+        const pMin = root.toMinutes(targetStr);
         if (pMin < 0)
             return false;
         const nowMin = root.nowMinutesInZone(root.now, root.locationOffsetMin, root.hasLocationOffset);
@@ -566,8 +949,11 @@ Item {
     }
 
     onLiveFetchChanged: {
-        if (root._initialized && root.liveFetch)
+        if (root._initialized && root.liveFetch) {
             root.ensureFresh(false);
+            if (!root.toolCheckDone && !toolProbeProc.running)
+                toolProbeProc.running = true;
+        }
     }
 
     Component.onCompleted: {
@@ -576,9 +962,11 @@ Item {
             root.cacheLoaded = true;
             root.ensureFresh(false);
         }
+        if (root.liveFetch && !root.toolCheckDone && !toolProbeProc.running)
+            toolProbeProc.running = true;
     }
 
-    // 30s ticker for live countdown + automatic midnight rollover detection
+    // 30s ticker for live countdown + automatic midnight rollover + pre-jamat reminders
     Timer {
         id: clockTimer
 
@@ -592,8 +980,13 @@ Item {
             const rolledOver = root.todayKey !== newDayKey;
             root.now = current;
             root.todayKey = newDayKey;
-            if (rolledOver && root._initialized && root.liveFetch)
-                root.startFetch(false);
+            if (rolledOver) {
+                root._firedReminders = ({});
+                if (root._initialized && root.liveFetch)
+                    root.startFetch(false);
+            }
+            if (root._initialized)
+                root.checkReminders(current);
         }
     }
 
@@ -654,6 +1047,73 @@ Item {
                 root._pendingPayload = "";
             }
         }
+    }
+
+    // Standalone jamat/reminder persistence (separate from API cache so clearing salah.json keeps user times)
+    FileView {
+        id: prefsFile
+
+        path: root.persistLocalPrefs ? root.resolvedPrefsPath : ""
+        blockLoading: true
+        printErrors: false
+        onLoaded: {
+            root.parsePrefsPayload(text());
+            root._prefsLoaded = true;
+        }
+        onLoadFailed: {
+            root._prefsLoaded = true;
+        }
+    }
+
+    Process {
+        id: prefsMkdirProc
+
+        onExited: (code) => {
+            if (code === 0 && root._pendingPrefsWrite) {
+                const payload = root._pendingPrefsPayload;
+                root._pendingPrefsWrite = false;
+                root._pendingPrefsPayload = "";
+                prefsFile.setText(payload);
+            } else {
+                root._pendingPrefsWrite = false;
+                root._pendingPrefsPayload = "";
+            }
+        }
+    }
+
+    // Probe installed notification & audio playback binaries before attempting reminders/sound
+    Process {
+        id: toolProbeProc
+
+        command: [
+            "sh", "-c",
+            "command -v notify-send >/dev/null 2>&1 && echo NOTIFY=1 || echo NOTIFY=0; "
+            + "for p in pw-play paplay canberra-gtk-play aplay; do "
+            + "  if command -v \"$p\" >/dev/null 2>&1; then echo PLAYER=$p; exit 0; fi; "
+            + "done; echo PLAYER="
+        ]
+
+        stdout: StdioCollector {
+            onStreamFinished: {
+                const lines = String(this.text || "").split("\n");
+                for (let i = 0; i < lines.length; i++) {
+                    const line = lines[i].trim();
+                    if (line === "NOTIFY=1")
+                        root.hasNotifySend = true;
+                    else if (line.startsWith("PLAYER="))
+                        root.detectedSoundPlayer = line.slice(7).trim();
+                }
+                root.toolCheckDone = true;
+            }
+        }
+    }
+
+    Process {
+        id: notifyProc
+    }
+
+    Process {
+        id: soundProc
     }
 
     // Resolve UTC offset for the target IANA timezone (avoids Qt V4 Intl.DateTimeFormat limitations)
@@ -894,7 +1354,9 @@ Item {
                         spacing: 2
 
                         Text {
-                            text: root.nextIsTomorrow ? "NEXT PRAYER · TOMORROW" : "NEXT PRAYER"
+                            text: root.nextIsJamat
+                                ? (root.nextIsTomorrow ? "NEXT JAMAT · TOMORROW" : "NEXT JAMAT")
+                                : (root.nextIsTomorrow ? "NEXT PRAYER · TOMORROW" : "NEXT PRAYER")
                             color: root.subtextColor
                             font.family: root.fontFamily
                             font.pixelSize: 9
@@ -1089,6 +1551,65 @@ Item {
                 }
             }
 
+            // Column headers (shown in Jamat mode)
+            Item {
+                visible: root.showJamat
+                width: parent.width
+                height: 14
+
+                Text {
+                    anchors.left: parent.left
+                    anchors.leftMargin: 24
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "PRAYER"
+                    color: root.withAlpha(root.subtextColor, 0.75)
+                    font.family: root.fontFamily
+                    font.pixelSize: 9
+                    font.weight: Font.DemiBold
+                    font.letterSpacing: 0.6
+                }
+
+                Row {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 10
+
+                    Text {
+                        width: 66
+                        horizontalAlignment: Text.AlignRight
+                        text: "START"
+                        color: root.withAlpha(root.subtextColor, 0.75)
+                        font.family: root.fontFamily
+                        font.pixelSize: 9
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.6
+                    }
+
+                    Text {
+                        width: 72
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "JAMAT"
+                        color: root.withAlpha(root.subtextColor, 0.75)
+                        font.family: root.fontFamily
+                        font.pixelSize: 9
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.6
+                    }
+
+                    Text {
+                        width: 78
+                        horizontalAlignment: Text.AlignHCenter
+                        text: "REMIND"
+                        color: root.withAlpha(root.subtextColor, 0.75)
+                        font.family: root.fontFamily
+                        font.pixelSize: 9
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 0.6
+                    }
+                }
+            }
+
             // 3. Daily Schedule List (6 Rows)
             Column {
                 id: scheduleList
@@ -1106,6 +1627,10 @@ Item {
                         required property int index
 
                         readonly property bool isSunrise: row.modelData === "Sunrise"
+                        readonly property string jamatRaw: root.getJamatTime(row.modelData)
+                        readonly property bool hasJamat: row.jamatRaw !== ""
+                        readonly property int remOffset: root.getReminderOffset(row.modelData)
+                        readonly property bool isEditingRow: root.showJamat && !row.isSunrise && root.editingPrayer === row.modelData
                         readonly property bool isNext: root.hasTimings
                             && !row.isSunrise
                             && !root.nextIsTomorrow
@@ -1117,7 +1642,7 @@ Item {
                         readonly property bool passed: root.hasTimings && !row.highlighted && root.isPassed(row.modelData)
 
                         width: scheduleList.width
-                        height: root.showingStale ? 24 : 29
+                        height: root.showJamat ? (root.showingStale ? 25 : 30) : (root.showingStale ? 24 : 29)
                         radius: 9
                         color: row.highlighted
                             ? root.withAlpha(root.primaryColor, 0.14)
@@ -1127,7 +1652,7 @@ Item {
                             ? root.withAlpha(root.primaryColor, 0.42)
                             : "transparent"
                         opacity: root.hasTimings
-                            ? (row.passed ? 0.48 : (row.isSunrise && !row.highlighted ? 0.72 : 1.0))
+                            ? ((row.passed && !row.isEditingRow) ? 0.48 : (row.isSunrise && !row.highlighted ? 0.72 : 1.0))
                             : (root.fetching ? root._skeletonAlpha : 0.45)
 
                         // Left indicator dot
@@ -1162,9 +1687,9 @@ Item {
                             font.weight: row.highlighted ? Font.Bold : Font.Medium
                         }
 
-                        // Time value or skeleton bar
+                        // Compact mode: single Start time on the right
                         Text {
-                            visible: root.hasTimings
+                            visible: !root.showJamat && root.hasTimings
                             anchors.right: parent.right
                             anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
@@ -1175,12 +1700,224 @@ Item {
                             font.weight: row.highlighted ? Font.Bold : Font.Normal
                         }
 
+                        // Jamat mode: Start | Jamat (inline editable) | Reminder (- / val / +)
+                        Row {
+                            visible: root.showJamat && root.hasTimings
+                            anchors.right: parent.right
+                            anchors.rightMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 10
+
+                            // Start time
+                            Text {
+                                width: 66
+                                anchors.verticalCenter: parent.verticalCenter
+                                horizontalAlignment: Text.AlignRight
+                                text: root.hasTimings ? root.formatDisplayTime(root.timings[row.modelData]) : "--:--"
+                                color: row.highlighted ? root.textColor : root.subtextColor
+                                font.family: root.fontFamily
+                                font.pixelSize: row.isSunrise ? 12 : 12
+                                font.weight: row.highlighted && !row.hasJamat ? Font.Bold : Font.Normal
+                            }
+
+                            // Jamat time (click to edit inline as 24h HH:MM)
+                            Item {
+                                width: 72
+                                height: 22
+                                anchors.verticalCenter: parent.verticalCenter
+
+                                Rectangle {
+                                    visible: !row.isSunrise
+                                    anchors.fill: parent
+                                    radius: 6
+                                    color: row.isEditingRow
+                                        ? root.surfaceContainerColor
+                                        : (jamatMouse.containsMouse ? root.withAlpha(root.primaryColor, 0.14) : "transparent")
+                                    border.width: row.isEditingRow || jamatMouse.containsMouse ? 1 : 0
+                                    border.color: row.isEditingRow
+                                        ? root.primaryColor
+                                        : root.withAlpha(root.primaryColor, 0.35)
+
+                                    Text {
+                                        visible: !row.isEditingRow
+                                        anchors.centerIn: parent
+                                        text: row.hasJamat ? root.formatDisplayTime(row.jamatRaw) : "—"
+                                        color: row.hasJamat
+                                            ? (row.highlighted ? root.textColor : root.textColor)
+                                            : root.withAlpha(root.subtextColor, 0.6)
+                                        font.family: root.fontFamily
+                                        font.pixelSize: 12
+                                        font.weight: row.highlighted && row.hasJamat ? Font.Bold : Font.Medium
+                                    }
+
+                                    TextInput {
+                                        id: jamatInput
+
+                                        property bool _formatting: false
+                                        property string _prevText: ""
+
+                                        visible: row.isEditingRow
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 4
+                                        anchors.rightMargin: 4
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        horizontalAlignment: TextInput.AlignHCenter
+                                        color: root.textColor
+                                        selectionColor: root.withAlpha(root.primaryColor, 0.35)
+                                        selectedTextColor: root.textColor
+                                        font.family: root.fontFamily
+                                        font.pixelSize: 11
+                                        inputMethodHints: Qt.ImhDigitsOnly
+                                        validator: RegularExpressionValidator {
+                                            regularExpression: /^[0-9:]{0,5}$/
+                                        }
+                                        maximumLength: 5
+                                        clip: true
+                                        onVisibleChanged: {
+                                            if (visible) {
+                                                const initText = root.formatEditableTime(row.jamatRaw);
+                                                jamatInput._formatting = true;
+                                                jamatInput.text = initText;
+                                                jamatInput._prevText = initText;
+                                                jamatInput._formatting = false;
+                                                jamatInput.forceActiveFocus();
+                                                jamatInput.selectAll();
+                                            }
+                                        }
+                                        onTextEdited: {
+                                            if (jamatInput._formatting)
+                                                return;
+                                            const fmt = root.formatTimeInput(jamatInput.text, jamatInput._prevText, root.use12Hour);
+                                            if (fmt !== jamatInput.text) {
+                                                jamatInput._formatting = true;
+                                                jamatInput.text = fmt;
+                                                jamatInput.cursorPosition = fmt.length;
+                                                jamatInput._formatting = false;
+                                            }
+                                            jamatInput._prevText = jamatInput.text;
+                                        }
+                                        Keys.onReturnPressed: root.finishInlineEdit(row.modelData, jamatInput.text, true)
+                                        Keys.onEnterPressed: root.finishInlineEdit(row.modelData, jamatInput.text, true)
+                                        Keys.onEscapePressed: root.finishInlineEdit(row.modelData, jamatInput.text, false)
+                                        onEditingFinished: {
+                                            if (row.isEditingRow)
+                                                root.finishInlineEdit(row.modelData, jamatInput.text, true);
+                                        }
+                                    }
+
+                                    MouseArea {
+                                        id: jamatMouse
+
+                                        anchors.fill: parent
+                                        visible: !row.isEditingRow
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
+                                        enabled: root.liveFetch
+                                        onClicked: root.beginInlineEdit(row.modelData)
+                                    }
+                                }
+                            }
+
+                            // Reminder stepper (- / offset / +), values clamped to [-60, 0]
+                            Item {
+                                width: 78
+                                height: 22
+                                anchors.verticalCenter: parent.verticalCenter
+
+                                Rectangle {
+                                    visible: !row.isSunrise
+                                    anchors.fill: parent
+                                    radius: 6
+                                    color: row.remOffset < 0
+                                        ? root.withAlpha(root.primaryColor, 0.14)
+                                        : root.withAlpha(root.surfaceContainerColor, 0.85)
+                                    border.width: 1
+                                    border.color: row.remOffset < 0
+                                        ? root.withAlpha(root.primaryColor, 0.38)
+                                        : root.withAlpha(root.borderColor, 0.65)
+                                    opacity: row.hasJamat ? 1.0 : 0.4
+
+                                    // "-" decreases reminder by 1 min (0 -> -1 -> -2 ...)
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 21
+                                        height: parent.height
+                                        radius: 6
+                                        color: minusMouse.containsMouse && minusMouse.enabled
+                                            ? root.withAlpha(root.primaryColor, 0.22)
+                                            : "transparent"
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "−"
+                                            color: minusMouse.enabled ? root.textColor : root.withAlpha(root.subtextColor, 0.4)
+                                            font.family: root.fontFamily
+                                            font.pixelSize: 13
+                                            font.weight: Font.Bold
+                                        }
+
+                                        MouseArea {
+                                            id: minusMouse
+
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            enabled: root.liveFetch && row.hasJamat && row.remOffset > -60
+                                            onClicked: root.adjustReminder(row.modelData, -1)
+                                        }
+                                    }
+
+                                    // Offset display ("0" = off, "-10m" = 10 min before jamat)
+                                    Text {
+                                        anchors.centerIn: parent
+                                        text: row.remOffset === 0 ? "0" : (row.remOffset + "m")
+                                        color: row.remOffset < 0 ? root.primaryColor : root.subtextColor
+                                        font.family: root.fontFamily
+                                        font.pixelSize: 10
+                                        font.weight: row.remOffset < 0 ? Font.Bold : Font.Medium
+                                    }
+
+                                    // "+" increases reminder by 1 min (-10 -> -9 -> ... -> 0)
+                                    Rectangle {
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 21
+                                        height: parent.height
+                                        radius: 6
+                                        color: plusMouse.containsMouse && plusMouse.enabled
+                                            ? root.withAlpha(root.primaryColor, 0.22)
+                                            : "transparent"
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: "+"
+                                            color: plusMouse.enabled ? root.textColor : root.withAlpha(root.subtextColor, 0.4)
+                                            font.family: root.fontFamily
+                                            font.pixelSize: 12
+                                            font.weight: Font.Bold
+                                        }
+
+                                        MouseArea {
+                                            id: plusMouse
+
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                            enabled: root.liveFetch && row.hasJamat && row.remOffset < 0
+                                            onClicked: root.adjustReminder(row.modelData, 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         Rectangle {
                             visible: !root.hasTimings
                             anchors.right: parent.right
                             anchors.rightMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
-                            width: 52
+                            width: root.showJamat ? 120 : 52
                             height: 10
                             radius: 5
                             color: root.withAlpha(root.subtextColor, 0.35)

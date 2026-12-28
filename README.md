@@ -16,11 +16,14 @@ Designed in **dual-mode**:
 - **Ahle Hadeeth / South Asian defaults:** Karachi calculation method (`1`) and Shafi/Standard early Asr (`0`), customizable in both modes.
 - **Offline caching:** Persists the daily schedule at `~/.cache/quickshell/salah.json` for zero-flicker startup, date/query-aware invalidation, stale-cache fallback banner with Retry, and automatic midnight rollover refetch.
 - **Live countdown engine:** Refreshes every 30s, handles post-Isha rollover to tomorrow's `Fajr`, formats `in Xh Ym` / `in Ym` / `Now`, dims passed rows, and highlights the next prayer.
+- **Local masjid jamat times & reminders (`jamat` variant / `showJamat: true`):** Display your masjid's jamat (iqamah) times beside start times (click any jamat time inline **or** edit in Lucid's right-click menu). Supports both **12h & 24h input** (auto-detects AM/PM using the prayer and start time — e.g. `545` → `5:45 AM` for Fajr, `615` → `6:15 PM` for Maghrib, `1830` → `6:30 PM`), **auto-inserts `:`** while ignoring duplicate colons, and restricts input to digits and `:`. The hero countdown automatically switches to jamat time, with per-prayer pre-jamat reminders (`0` = off, `-1` to `-60` min before jamat) via **`−` / `+`**, `notify-send` alerts, and optional sound playback (auto-checks for `pw-play`, `paplay`, `canberra-gtk-play`, or `aplay`).
 - **Zero icon-font dependency:** The refresh button is drawn natively with `QtQuick.Shapes`.
 
 ## Requirements
 - `quickshell` (`qs` 0.3+)
 - `curl` (used for reliable HTTPS fetching)
+- `notify-send` / `libnotify` *(optional — required for desktop pre-jamat reminders)*
+- `pw-play`, `paplay`, `canberra-gtk-play`, or `aplay` *(optional — checked automatically before playing reminder sounds)*
 - `python3` (only for `./install.sh --lucid-install` / `--lucid-uninstall`)
 
 ## Installation
@@ -53,9 +56,10 @@ This script:
 - Installs the thin `WidgetBody` adapter to `~/.config/quickshell/lucidwidgets/SalahWidget.qml`.
 - Idempotently registers `salah` in `Widgets.qml` (catalogue), `WidgetGlyph.qml` (`nightlight` icon), `WidgetMenu.qml` (widened edit menu, badge fix, and manual City/Country text inputs), and `WidgetPanel.qml` (search keywords), saving `.salah.bak` backups before the first edit.
 
-Add the widget from Lucid's **Edit Mode** picker, or via IPC:
+Add the widget from Lucid's **Edit Mode** picker (`Card` for compact view or `Jamat` for masjid timings + reminders), or via IPC:
 ```bash
-qs ipc call widgets add salah card
+qs ipc call widgets add salah card   # compact 300×340
+qs ipc call widgets add salah jamat  # masjid jamat + reminders 396×372
 ```
 
 To remove it from Lucid and restore the backed-up files:
@@ -80,6 +84,14 @@ SalahWidget {
     use12Hour: true
     cachePath: ""              // Empty = ~/.cache/quickshell/salah.json
 
+    // Local Masjid Jamat & Pre-Jamat Reminders
+    showJamat: false           // true = expanded 396×372 layout with Jamat + -/+ reminder controls
+    jamatTimes: ({ "Fajr": "05:45", "Dhuhr": "13:00", "Asr": "16:15", "Maghrib": "18:10", "Isha": "20:00" })
+    reminderOffsets: ({ "Fajr": -10, "Dhuhr": 0, "Asr": -5, "Maghrib": 0, "Isha": 0 }) // -60..0 (0 = off)
+    enableNotifications: true
+    reminderSoundEnabled: false
+    reminderSoundPath: ""      // Optional path (e.g. "~/adhan.ogg"); player presence is checked first
+
     // Theme Tokens (overridden automatically in Lucid mode)
     surfaceColor: "#1e1e2e"
     surfaceContainerColor: "#262637"
@@ -96,7 +108,10 @@ SalahWidget {
 ### Lucid Mode
 Right-click the Salah card to change:
 - **Colour** (Material 3 tone swatch)
-- **Auto location** (toggle off to reveal **City** and **Country** text inputs)
+- **Variant** (`Card` compact view or `Jamat` view with masjid timings & reminders)
+- **Auto location** (toggle off to reveal **City** and **Country** text inputs; `Tab`/`Shift+Tab` switches fields)
+- **Jamat times** (`Jamat` variant — 24h `HH:MM` inputs in the menu, or click any jamat time directly on the card)
+- **Reminder sound** (`Jamat` variant — optional sound playback with automatic player detection)
 - **Hours** (`Shell` / `12` / `24`)
 - **Calculation** (`Karachi` / `ISNA` / `MWL` / `Umm al-Qura` / `Egypt`)
 - **Asr juristic** (`Standard` / `Hanafi`)

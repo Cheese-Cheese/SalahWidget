@@ -43,7 +43,7 @@ install_standalone() {
     echo "Run it with:"
     echo "  qs -p \"$STANDALONE_DEST/shell.qml\""
     echo ""
-    echo "Auto-location is enabled by default. To set a manual location, edit:"
+    echo "Auto-location is enabled by default. To enable Jamat times, reminders, or manual location, edit:"
     echo "  $STANDALONE_DEST/SalahWidget.qml"
 }
 
@@ -62,9 +62,11 @@ install_lucid() {
     cp -f "$SCRIPT_DIR/SalahWidget.qml" "$LUCID_CORE_DIR/SalahWidget.qml"
     cp -f "$SCRIPT_DIR/lucid/SalahWidget.qml" "$LUCID_WIDGETS_DIR/SalahWidget.qml"
 
-    # 2. Idempotently register in Widgets.qml, WidgetGlyph.qml, WidgetMenu.qml, and WidgetPanel.qml
+    # 2. Idempotently register/upgrade in Widgets.qml, WidgetGlyph.qml, WidgetFrame.qml,
+    #    WidgetLayer.qml, WidgetMenu.qml, and WidgetPanel.qml
     python3 - "$LUCID_DIR" <<'PY'
 import pathlib
+import re
 import shutil
 import sys
 
@@ -78,10 +80,7 @@ def backup_once(path: pathlib.Path) -> None:
 # --- Widgets.qml catalogue entry ---
 widgets_qml = lucid / "Widgets.qml"
 text = widgets_qml.read_text(encoding="utf-8")
-if '"id": "salah"' in text:
-    print("Widgets.qml: 'salah' entry already registered (skipped).")
-else:
-    entry = """    }, {
+entry_body = """    }, {
         "id": "salah",
         "name": I18n.tr("Salah"),
         "blurb": I18n.tr("Daily Islamic prayer times with live countdown and Hijri date."),
@@ -91,6 +90,12 @@ else:
             "blurb": I18n.tr("Next prayer countdown over the full daily schedule."),
             "w": 300,
             "h": 340
+        }, {
+            "id": "jamat",
+            "name": I18n.tr("Jamat"),
+            "blurb": I18n.tr("Adds local masjid jamat times and pre-jamat reminders."),
+            "w": 396,
+            "h": 372
         }],
         "options": [{
             "key": "autoLocation",
@@ -111,6 +116,60 @@ else:
             "type": "text",
             "def": "",
             "whenFalse": "autoLocation"
+        }, {
+            "key": "reminderSound",
+            "label": I18n.tr("Reminder sound"),
+            "type": "bool",
+            "def": false,
+            "variants": ["jamat"]
+        }, {
+            "key": "reminderSoundPath",
+            "label": I18n.tr("Sound file"),
+            "placeholder": I18n.tr("e.g. ~/adhan.ogg"),
+            "type": "text",
+            "def": "",
+            "variants": ["jamat"],
+            "whenTrue": "reminderSound"
+        }, {
+            "key": "jamatFajr",
+            "label": I18n.tr("Fajr jamat"),
+            "placeholder": "e.g. 545 or 05:45",
+            "type": "text",
+            "inputMode": "time",
+            "def": "",
+            "variants": ["jamat"]
+        }, {
+            "key": "jamatDhuhr",
+            "label": I18n.tr("Dhuhr jamat"),
+            "placeholder": "e.g. 115 or 13:15",
+            "type": "text",
+            "inputMode": "time",
+            "def": "",
+            "variants": ["jamat"]
+        }, {
+            "key": "jamatAsr",
+            "label": I18n.tr("Asr jamat"),
+            "placeholder": "e.g. 415 or 16:15",
+            "type": "text",
+            "inputMode": "time",
+            "def": "",
+            "variants": ["jamat"]
+        }, {
+            "key": "jamatMaghrib",
+            "label": I18n.tr("Maghrib jamat"),
+            "placeholder": "e.g. 610 or 18:10",
+            "type": "text",
+            "inputMode": "time",
+            "def": "",
+            "variants": ["jamat"]
+        }, {
+            "key": "jamatIsha",
+            "label": I18n.tr("Isha jamat"),
+            "placeholder": "e.g. 830 or 20:30",
+            "type": "text",
+            "inputMode": "time",
+            "def": "",
+            "variants": ["jamat"]
         }, {
             "key": "hourMode",
             "label": I18n.tr("Hours"),
@@ -164,13 +223,31 @@ else:
             "label": "",
             "type": "hidden",
             "def": "0,0,0,0,0,0,0,0,0"
+        }, {
+            "key": "reminderOffsetsJson",
+            "label": "",
+            "type": "hidden",
+            "def": "{}"
         }]
     }]"""
 
+if '"id": "salah"' in text:
+    if '"id": "jamat"' in text and '"key": "reminderSound"' in text and '"inputMode": "time"' in text:
+        print("Widgets.qml: 'salah' entry already up to date (skipped).")
+    else:
+        backup_once(widgets_qml)
+        pattern = re.compile(r'    \}, \{\n        "id": "salah",.*?\n        "options": \[.*?\]\n    \}\]', re.S)
+        new_text, count = pattern.subn(entry_body, text, count=1)
+        if count:
+            widgets_qml.write_text(new_text, encoding="utf-8")
+            print("Widgets.qml: upgraded 'salah' entry with jamat & reminder options.")
+        else:
+            print("Widgets.qml: could not auto-upgrade existing 'salah' entry (skipped).")
+else:
     marker = '\n        "options": []\n    }]\n\n    // the full-width bars every preset stands on.'
     if marker in text:
         backup_once(widgets_qml)
-        new_text = text.replace(marker, '\n        "options": []\n' + entry + '\n\n    // the full-width bars every preset stands on.', 1)
+        new_text = text.replace(marker, '\n        "options": []\n' + entry_body + '\n\n    // the full-width bars every preset stands on.', 1)
         widgets_qml.write_text(new_text, encoding="utf-8")
         print("Widgets.qml: registered 'salah' in catalogue.")
     else:
@@ -182,7 +259,7 @@ else:
         if close_idx == -1:
             raise SystemExit("Error: could not locate closing '}]' of catalogue array in Widgets.qml")
         backup_once(widgets_qml)
-        new_text = text[:close_idx] + entry + text[close_idx + len("    }]"):]
+        new_text = text[:close_idx] + entry_body + text[close_idx + len("    }]"):]
         widgets_qml.write_text(new_text, encoding="utf-8")
         print("Widgets.qml: registered 'salah' in catalogue.")
 
@@ -218,7 +295,21 @@ if frame_qml.exists():
             )
             print("WidgetFrame.qml: exposed bodyItem.")
 
-# --- WidgetMenu.qml: wider sheet, sibling badge glyph, option subtitles, and text option fields ---
+# --- WidgetLayer.qml: allow inline jamat editing to arm desktop keyboard focus ---
+layer_qml = lucid / "lucidwidgets" / "WidgetLayer.qml"
+if layer_qml.exists():
+    ltext = layer_qml.read_text(encoding="utf-8")
+    if 'e.wtype === "salah"' in ltext:
+        print("WidgetLayer.qml: salah keyboard focus already enabled (skipped).")
+    else:
+        old_kb = 'if (!e.closing && (e.wtype === "notes" || e.wtype === "todo" || e.wtype === "github"))'
+        new_kb = 'if (!e.closing && (e.wtype === "notes" || e.wtype === "todo" || e.wtype === "github" || (e.wtype === "salah" && e.wvariant === "jamat")))'
+        if old_kb in ltext:
+            backup_once(layer_qml)
+            layer_qml.write_text(ltext.replace(old_kb, new_kb, 1), encoding="utf-8")
+            print("WidgetLayer.qml: enabled inline keyboard focus for salah/jamat.")
+
+# --- WidgetMenu.qml: wider sheet, sibling badge glyph, option subtitles, text fields, Tab cycling, whenTrue ---
 menu_qml = lucid / "lucidwidgets" / "WidgetMenu.qml"
 if menu_qml.exists():
     mtext = menu_qml.read_text(encoding="utf-8")
@@ -321,6 +412,12 @@ if menu_qml.exists():
                                     const h = bi.optionHints[brow.modelData.key];
                                     return h !== undefined && h !== null ? String(h) : "";
                                 }
+                                readonly property string actionLabel: {
+                                    const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                                    if (!bi || typeof bi.optionActionLabel !== "function")
+                                        return "";
+                                    return String(bi.optionActionLabel(brow.modelData.key) || "");
+                                }
 
                                 width: body.width
                                 height: brow.hint !== "" ? Theme.dp(58) : Theme.dp(50)
@@ -333,7 +430,7 @@ if menu_qml.exists():
                                 Column {
                                     anchors.left: parent.left
                                     anchors.leftMargin: Theme.dp(16)
-                                    anchors.right: bsw.left
+                                    anchors.right: actionBtn.visible ? actionBtn.left : bsw.left
                                     anchors.rightMargin: Theme.dp(10)
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: Theme.dp(1)
@@ -354,6 +451,23 @@ if menu_qml.exists():
                                         elide: Text.ElideRight
                                     }
 
+                                }
+
+                                Button {
+                                    id: actionBtn
+
+                                    visible: brow.actionLabel !== ""
+                                    anchors.right: bsw.left
+                                    anchors.rightMargin: Theme.dp(8)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    variant: "tonal"
+                                    size: "xs"
+                                    text: brow.actionLabel
+                                    onClicked: {
+                                        const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                                        if (bi && typeof bi.triggerOptionAction === "function")
+                                            bi.triggerOptionAction(brow.modelData.key);
+                                    }
                                 }'''
         if old_bool in mtext:
             backup_once(menu_qml)
@@ -383,17 +497,67 @@ if menu_qml.exists():
                             return false;
                         }
 
+                        function formatDisplayText(key, raw, focused) {
+                            const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                            if (bi && typeof bi.formatOptionDisplay === "function")
+                                return String(bi.formatOptionDisplay(key, raw, focused));
+                            return String(raw || "");
+                        }
+
+                        function formatTimeText(key, raw, prevRaw) {
+                            const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                            if (bi && typeof bi.formatOptionInput === "function")
+                                return String(bi.formatOptionInput(key, raw, prevRaw));
+                            const filtered = String(raw || "").replace(/[^0-9:]/g, "");
+                            let out = "";
+                            let seenColon = false;
+                            for (let i = 0; i < filtered.length; i++) {
+                                const ch = filtered[i];
+                                if (ch === ":") {
+                                    if (!seenColon && out.length > 0 && out.length <= 2) {
+                                        out += ":";
+                                        seenColon = true;
+                                    }
+                                    continue;
+                                }
+                                out += ch;
+                            }
+                            if (seenColon) {
+                                const parts = out.split(":");
+                                return parts[0].slice(0, 2) + ":" + (parts[1] || "").slice(0, 2);
+                            }
+                            const digits = out.slice(0, 4);
+                            return digits.length <= 2 ? digits : (digits.slice(0, digits.length - 2) + ":" + digits.slice(-2));
+                        }
+
+                        function commitTextOption(key, raw) {
+                            if (!menu.frame)
+                                return "";
+                            const bi = menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                            const val = (bi && typeof bi.normalizeOptionValue === "function")
+                                ? String(bi.normalizeOptionValue(key, raw))
+                                : String(raw || "").trim();
+                            menu.frame.setOpt(key, val);
+                            return val;
+                        }
+
                         Column {
                             id: trow
 
                             required property var modelData
                             required property int index
                             readonly property alias field: tfield
+                            readonly property bool isTimeMode: trow.modelData.inputMode === "time"
                             readonly property string savedVal: menu.frame && menu.frame.opt(trow.modelData.key) !== undefined ? String(menu.frame.opt(trow.modelData.key)) : String(trow.modelData.def || "")
+                            readonly property string displayVal: trow.isTimeMode
+                                ? textRep.formatDisplayText(trow.modelData.key, trow.savedVal, tfield.active)
+                                : trow.savedVal
                             readonly property bool shown: {
-                                if (!trow.modelData.whenFalse)
-                                    return true;
-                                return menu.frame ? menu.frame.opt(trow.modelData.whenFalse) !== true : true;
+                                if (trow.modelData.whenTrue)
+                                    return menu.frame ? menu.frame.opt(trow.modelData.whenTrue) === true : false;
+                                if (trow.modelData.whenFalse)
+                                    return menu.frame ? menu.frame.opt(trow.modelData.whenFalse) !== true : true;
+                                return true;
                             }
 
                             visible: trow.shown
@@ -404,38 +568,105 @@ if menu_qml.exists():
                             TextField {
                                 id: tfield
 
+                                property bool _formatting: false
+                                property string _prevText: ""
+                                property bool _dirty: false
+
                                 width: body.width
                                 variant: "outlined"
                                 label: trow.modelData.label || ""
                                 placeholder: trow.modelData.placeholder || ""
-                                text: trow.savedVal
+                                text: trow.displayVal
+                                input.inputMethodHints: trow.isTimeMode ? Qt.ImhDigitsOnly : Qt.ImhNone
+                                input.maximumLength: (trow.isTimeMode && tfield.active) ? 5 : 32767
+                                input.validator: (trow.isTimeMode && tfield.active) ? timeVal : null
+
+                                RegularExpressionValidator {
+                                    id: timeVal
+
+                                    regularExpression: /^[0-9:]{0,5}$/
+                                }
+
+                                onActiveChanged: {
+                                    if (!trow.isTimeMode)
+                                        return;
+                                    tfield._formatting = true;
+                                    if (active) {
+                                        tfield._dirty = false;
+                                        const ed = textRep.formatDisplayText(trow.modelData.key, trow.savedVal, true);
+                                        tfield.text = ed;
+                                        tfield._prevText = ed;
+                                        Qt.callLater(() => {
+                                            if (tfield.active)
+                                                tfield.input.selectAll();
+                                        });
+                                    } else {
+                                        tfield.text = textRep.formatDisplayText(trow.modelData.key, trow.savedVal, false);
+                                    }
+                                    tfield._formatting = false;
+                                }
+
+                                onTextEdited: {
+                                    tfield._dirty = true;
+                                    if (!trow.isTimeMode || tfield._formatting)
+                                        return;
+                                    const fmt = textRep.formatTimeText(trow.modelData.key, tfield.text, tfield._prevText);
+                                    if (fmt !== tfield.text) {
+                                        tfield._formatting = true;
+                                        tfield.text = fmt;
+                                        tfield.input.cursorPosition = fmt.length;
+                                        tfield._formatting = false;
+                                    }
+                                    tfield._prevText = tfield.text;
+                                }
                                 Keys.onTabPressed: (event) => {
-                                    if (menu.frame)
-                                        menu.frame.setOpt(trow.modelData.key, tfield.text.trim());
+                                    if (tfield._dirty || !trow.isTimeMode) {
+                                        const val = textRep.commitTextOption(trow.modelData.key, tfield.text);
+                                        tfield._formatting = true;
+                                        tfield.text = textRep.formatDisplayText(trow.modelData.key, val, false);
+                                        tfield._formatting = false;
+                                        tfield._dirty = false;
+                                    }
                                     event.accepted = textRep.focusTextAt(trow.index, 1);
                                 }
                                 Keys.onBacktabPressed: (event) => {
-                                    if (menu.frame)
-                                        menu.frame.setOpt(trow.modelData.key, tfield.text.trim());
+                                    if (tfield._dirty || !trow.isTimeMode) {
+                                        const val = textRep.commitTextOption(trow.modelData.key, tfield.text);
+                                        tfield._formatting = true;
+                                        tfield.text = textRep.formatDisplayText(trow.modelData.key, val, false);
+                                        tfield._formatting = false;
+                                        tfield._dirty = false;
+                                    }
                                     event.accepted = textRep.focusTextAt(trow.index, -1);
                                 }
                                 onAccepted: {
-                                    if (menu.frame)
-                                        menu.frame.setOpt(trow.modelData.key, tfield.text.trim());
+                                    const val = textRep.commitTextOption(trow.modelData.key, tfield.text);
+                                    tfield._formatting = true;
+                                    tfield.text = textRep.formatDisplayText(trow.modelData.key, val, false);
+                                    tfield._formatting = false;
+                                    tfield._dirty = false;
                                     tfield.input.focus = false;
                                 }
                                 Connections {
                                     target: tfield.input
                                     function onEditingFinished() {
-                                        if (menu.frame)
-                                            menu.frame.setOpt(trow.modelData.key, tfield.text.trim());
+                                        if (!tfield._dirty && trow.isTimeMode)
+                                            return;
+                                        const val = textRep.commitTextOption(trow.modelData.key, tfield.text);
+                                        tfield._formatting = true;
+                                        tfield.text = textRep.formatDisplayText(trow.modelData.key, val, false);
+                                        tfield._formatting = false;
+                                        tfield._dirty = false;
                                     }
                                 }
                                 Connections {
                                     target: trow
-                                    function onSavedValChanged() {
-                                        if (!tfield.active)
-                                            tfield.text = trow.savedVal;
+                                    function onDisplayValChanged() {
+                                        if (!tfield.active) {
+                                            tfield._formatting = true;
+                                            tfield.text = trow.displayVal;
+                                            tfield._formatting = false;
+                                        }
                                     }
                                 }
                             }
@@ -451,6 +682,24 @@ if menu_qml.exists():
             mtext = mtext.replace(anchor_rep, text_rep, 1)
             changed = True
             print("WidgetMenu.qml: added text field option renderer.")
+    elif "trow.modelData.whenTrue" not in mtext:
+        old_shown = '''                            readonly property bool shown: {
+                                if (!trow.modelData.whenFalse)
+                                    return true;
+                                return menu.frame ? menu.frame.opt(trow.modelData.whenFalse) !== true : true;
+                            }'''
+        new_shown = '''                            readonly property bool shown: {
+                                if (trow.modelData.whenTrue)
+                                    return menu.frame ? menu.frame.opt(trow.modelData.whenTrue) === true : false;
+                                if (trow.modelData.whenFalse)
+                                    return menu.frame ? menu.frame.opt(trow.modelData.whenFalse) !== true : true;
+                                return true;
+                            }'''
+        if old_shown in mtext:
+            backup_once(menu_qml)
+            mtext = mtext.replace(old_shown, new_shown, 1)
+            changed = True
+            print("WidgetMenu.qml: added whenTrue condition support.")
 
     if changed:
         menu_qml.write_text(mtext, encoding="utf-8")
@@ -469,7 +718,7 @@ if panel_qml.exists():
             backup_once(panel_qml)
             replacement = (
                 '        "sun": I18n.tr("sunrise sunset daylight dawn dusk day length"),\n'
-                '        "salah": I18n.tr("prayer namaz salah adhan azan fajr dhuhr asr maghrib isha islamic hijri")\n'
+                '        "salah": I18n.tr("prayer namaz salah adhan azan fajr dhuhr asr maghrib isha islamic hijri jamat iqamah masjid")\n'
             )
             ptext = ptext.replace(target, replacement, 1)
             panel_qml.write_text(ptext, encoding="utf-8")
@@ -483,9 +732,9 @@ PY
     echo "  Core:    $LUCID_CORE_DIR/SalahWidget.qml"
     echo "  Adapter: $LUCID_WIDGETS_DIR/SalahWidget.qml"
     echo ""
-    echo "Add it via Edit Mode widget picker, or run:"
-    echo "  qs ipc call widgets add salah card"
-    echo "Right-click the card to configure Auto location, City/Country, Hours, Calculation, and Asr juristic."
+    echo "Add compact card:  qs ipc call widgets add salah card"
+    echo "Add jamat card:    qs ipc call widgets add salah jamat"
+    echo "Right-click the card to configure Auto location, City/Country, Jamat times, Reminder sound, Hours, Calculation, and Asr juristic."
 }
 
 uninstall_lucid() {
@@ -528,10 +777,14 @@ def strip_glyph(path: pathlib.Path) -> None:
 
 def strip_panel(path: pathlib.Path) -> None:
     ptext = path.read_text(encoding="utf-8")
-    old = '        "sun": I18n.tr("sunrise sunset daylight dawn dusk day length"),\n        "salah": I18n.tr("prayer namaz salah adhan azan fajr dhuhr asr maghrib isha islamic hijri")\n'
-    new = '        "sun": I18n.tr("sunrise sunset daylight dawn dusk day length")\n'
-    if old in ptext:
-        path.write_text(ptext.replace(old, new, 1), encoding="utf-8")
+    new_ptext = re.sub(
+        r'        "sun": I18n\.tr\("sunrise sunset daylight dawn dusk day length"\),\n        "salah": I18n\.tr\("[^"]+"\)\n',
+        '        "sun": I18n.tr("sunrise sunset daylight dawn dusk day length")\n',
+        ptext,
+        count=1,
+    )
+    if new_ptext != ptext:
+        path.write_text(new_ptext, encoding="utf-8")
         print("WidgetPanel.qml: removed 'salah' keywords.")
 
 def strip_menu(path: pathlib.Path) -> None:
@@ -542,9 +795,17 @@ def strip_menu(path: pathlib.Path) -> None:
         path.write_text(mtext.replace(old_w, new_w, 1), encoding="utf-8")
         print("WidgetMenu.qml: restored panelW to Theme.dp(320).")
 
+def strip_layer(path: pathlib.Path) -> None:
+    ltext = path.read_text(encoding="utf-8")
+    old = ' || (e.wtype === "salah" && e.wvariant === "jamat")'
+    if old in ltext:
+        path.write_text(ltext.replace(old, "", 1), encoding="utf-8")
+        print("WidgetLayer.qml: removed salah keyboard focus entry.")
+
 restore_or(lucid / "Widgets.qml", strip_widgets)
 restore_or(lucid / "lucidwidgets" / "WidgetFrame.qml", lambda p: None)
 restore_or(lucid / "lucidwidgets" / "WidgetGlyph.qml", strip_glyph)
+restore_or(lucid / "lucidwidgets" / "WidgetLayer.qml", strip_layer)
 restore_or(lucid / "lucidwidgets" / "WidgetMenu.qml", strip_menu)
 restore_or(lucid / "lucidwidgets" / "WidgetPanel.qml", strip_panel)
 PY
