@@ -473,12 +473,77 @@ if menu_qml.exists():
             backup_once(menu_qml)
             mtext = mtext.replace(old_bool, new_bool, 1)
             changed = True
-            print("WidgetMenu.qml: added optional switch subtitle hint.")
+            print("WidgetMenu.qml: added optional switch subtitle hint and action button.")
+    elif "brow.actionLabel" not in mtext:
+        old_hint_block = '''                                    const h = bi.optionHints[brow.modelData.key];
+                                    return h !== undefined && h !== null ? String(h) : "";
+                                }
 
-    if "model: menu.textOptions" not in mtext:
-        anchor_rep = '''                    Repeater {
+                                width: body.width
+                                height: brow.hint !== "" ? Theme.dp(58) : Theme.dp(50)
+                                topLeftRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
+                                topRightRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
+                                bottomLeftRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)
+                                bottomRightRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)
+                                color: Theme.withBlur(Theme.surfaceHigh)
+
+                                Column {
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: Theme.dp(16)
+                                    anchors.right: bsw.left'''
+        new_hint_block = '''                                    const h = bi.optionHints[brow.modelData.key];
+                                    return h !== undefined && h !== null ? String(h) : "";
+                                }
+                                readonly property string actionLabel: {
+                                    const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                                    if (!bi || typeof bi.optionActionLabel !== "function")
+                                        return "";
+                                    return String(bi.optionActionLabel(brow.modelData.key) || "");
+                                }
+
+                                width: body.width
+                                height: brow.hint !== "" ? Theme.dp(58) : Theme.dp(50)
+                                topLeftRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
+                                topRightRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
+                                bottomLeftRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)
+                                bottomRightRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)
+                                color: Theme.withBlur(Theme.surfaceHigh)
+
+                                Column {
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: Theme.dp(16)
+                                    anchors.right: actionBtn.visible ? actionBtn.left : bsw.left'''
+        action_anchor = '''                                Switch {
+                                    id: bsw'''
+        action_btn = '''                                Button {
+                                    id: actionBtn
+
+                                    visible: brow.actionLabel !== ""
+                                    anchors.right: bsw.left
+                                    anchors.rightMargin: Theme.dp(8)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    variant: "tonal"
+                                    size: "xs"
+                                    text: brow.actionLabel
+                                    onClicked: {
+                                        const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                                        if (bi && typeof bi.triggerOptionAction === "function")
+                                            bi.triggerOptionAction(brow.modelData.key);
+                                    }
+                                }
+
+                                Switch {
+                                    id: bsw'''
+        if old_hint_block in mtext and action_anchor in mtext:
+            backup_once(menu_qml)
+            mtext = mtext.replace(old_hint_block, new_hint_block, 1)
+            mtext = mtext.replace(action_anchor, action_btn, 1)
+            changed = True
+            print("WidgetMenu.qml: upgraded switch row with action button.")
+
+    anchor_rep = '''                    Repeater {
                         model: menu.otherOptions'''
-        text_rep = '''                    Repeater {
+    text_rep = '''                    Repeater {
                         id: textRep
 
                         model: menu.textOptions
@@ -677,29 +742,23 @@ if menu_qml.exists():
 
                     Repeater {
                         model: menu.otherOptions'''
+    if "model: menu.textOptions" not in mtext:
         if anchor_rep in mtext:
             backup_once(menu_qml)
             mtext = mtext.replace(anchor_rep, text_rep, 1)
             changed = True
             print("WidgetMenu.qml: added text field option renderer.")
-    elif "trow.modelData.whenTrue" not in mtext:
-        old_shown = '''                            readonly property bool shown: {
-                                if (!trow.modelData.whenFalse)
-                                    return true;
-                                return menu.frame ? menu.frame.opt(trow.modelData.whenFalse) !== true : true;
-                            }'''
-        new_shown = '''                            readonly property bool shown: {
-                                if (trow.modelData.whenTrue)
-                                    return menu.frame ? menu.frame.opt(trow.modelData.whenTrue) === true : false;
-                                if (trow.modelData.whenFalse)
-                                    return menu.frame ? menu.frame.opt(trow.modelData.whenFalse) !== true : true;
-                                return true;
-                            }'''
-        if old_shown in mtext:
+    elif any(marker not in mtext for marker in ("formatOptionDisplay", "formatOptionInput", "trow.modelData.whenTrue", "focusTextAt")):
+        rep_pat = re.compile(
+            r'                    Repeater \{\n(?:                        id: textRep\n\n)?                        model: menu\.textOptions\n.*?                    Repeater \{\n                        model: menu\.otherOptions',
+            re.S,
+        )
+        new_mtext, count = rep_pat.subn(text_rep, mtext, count=1)
+        if count:
             backup_once(menu_qml)
-            mtext = mtext.replace(old_shown, new_shown, 1)
+            mtext = new_mtext
             changed = True
-            print("WidgetMenu.qml: added whenTrue condition support.")
+            print("WidgetMenu.qml: upgraded text field option renderer to latest version.")
 
     if changed:
         menu_qml.write_text(mtext, encoding="utf-8")

@@ -171,8 +171,71 @@ def test_upgrade_from_v1() -> None:
         assert wtxt.count('"id": "salah"') == 1, "Upgrade duplicated the salah entry!"
 
 
+def test_upgrade_menu_from_v1_1() -> None:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp_home = pathlib.Path(tmp)
+        cfg = tmp_home / ".config" / "quickshell"
+        make_mock_lucid(cfg, with_v1_salah=True)
+        # Simulate an older v1.0/v1.1 WidgetMenu patch lacking actionBtn, whenTrue, and formatOptionDisplay
+        (cfg / "lucidwidgets" / "WidgetMenu.qml").write_text(
+            '    readonly property real panelW: Math.min(Theme.dp(392), menu.fieldW - menu.edge * 2)\n'
+            '    readonly property var textOptions: menu.optionList.filter((o) => {\n'
+            '        return o.type === "text";\n'
+            '    })\n'
+            '    readonly property var otherOptions: menu.optionList.filter((o) => {\n'
+            '        return o.type !== "bool" && o.type !== "text";\n'
+            '    })\n'
+            '                                readonly property string hint: {\n'
+            '                                    const h = bi.optionHints[brow.modelData.key];\n'
+            '                                    return h !== undefined && h !== null ? String(h) : "";\n'
+            '                                }\n\n'
+            '                                width: body.width\n'
+            '                                height: brow.hint !== "" ? Theme.dp(58) : Theme.dp(50)\n'
+            '                                topLeftRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)\n'
+            '                                topRightRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)\n'
+            '                                bottomLeftRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)\n'
+            '                                bottomRightRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)\n'
+            '                                color: Theme.withBlur(Theme.surfaceHigh)\n\n'
+            '                                Column {\n'
+            '                                    anchors.left: parent.left\n'
+            '                                    anchors.leftMargin: Theme.dp(16)\n'
+            '                                    anchors.right: bsw.left\n'
+            '                                }\n'
+            '                                Switch {\n'
+            '                                    id: bsw\n'
+            '                                }\n'
+            '                    Repeater {\n'
+            '                        model: menu.textOptions\n\n'
+            '                        Column {\n'
+            '                            id: trow\n'
+            '                        }\n'
+            '                    }\n\n'
+            '                    Repeater {\n'
+            '                        model: menu.otherOptions\n',
+            encoding="utf-8",
+        )
+        env = run_env(tmp_home)
+
+        subprocess.run([INSTALL_SH, "--lucid-install"], env=env, check=True, stdout=subprocess.DEVNULL)
+        menu_txt = (cfg / "lucidwidgets" / "WidgetMenu.qml").read_text(encoding="utf-8")
+        assert "brow.actionLabel" in menu_txt, "Switch row was not upgraded with action button"
+        assert "optionActionLabel" in menu_txt
+        assert "formatOptionDisplay" in menu_txt, "textRep was not upgraded with formatOptionDisplay"
+        assert "formatOptionInput" in menu_txt, "textRep was not upgraded with formatOptionInput"
+        assert "trow.modelData.whenTrue" in menu_txt, "textRep was not upgraded with whenTrue"
+        assert "focusTextAt" in menu_txt, "textRep was not upgraded with focusTextAt"
+
+        # Second run must be byte-for-byte idempotent
+        after_first = menu_txt
+        subprocess.run([INSTALL_SH, "--lucid-install"], env=env, check=True, stdout=subprocess.DEVNULL)
+        after_second = (cfg / "lucidwidgets" / "WidgetMenu.qml").read_text(encoding="utf-8")
+        assert after_first == after_second, "Upgraded WidgetMenu.qml was not idempotent on second run!"
+
+
 if __name__ == "__main__":
     test_fresh_roundtrip()
     print("installer test_fresh_roundtrip: PASS")
     test_upgrade_from_v1()
     print("installer test_upgrade_from_v1: PASS")
+    test_upgrade_menu_from_v1_1()
+    print("installer test_upgrade_menu_from_v1_1: PASS")

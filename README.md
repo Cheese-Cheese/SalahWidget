@@ -1,5 +1,9 @@
 # SalahWidget
 
+[![CI](https://github.com/Cheese-Cheese/SalahWidget/actions/workflows/ci.yml/badge.svg)](https://github.com/Cheese-Cheese/SalahWidget/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Cheese-Cheese/SalahWidget)](https://github.com/Cheese-Cheese/SalahWidget/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
 A modular, zero-dependency **Salah (Islamic Prayer Times)** desktop widget for [Quickshell](https://quickshell.org/) (Wayland / Hyprland).
 
 Designed in **dual-mode**:
@@ -7,7 +11,9 @@ Designed in **dual-mode**:
 2. **Lucid Integration Mode:** Drop seamlessly into [Sn3akyy1/lucid](https://github.com/Sn3akyy1/lucid) (`~/.config/quickshell/`), inheriting Lucid's dynamic Material 3 theme tokens, per-card tone swatches, and Edit Mode widget picker.
 
 ## Preview
-![SalahWidget Preview](assets/preview.png)
+| Compact (`card`) | Masjid Jamat & Reminders (`jamat`) |
+| :---: | :---: |
+| ![SalahWidget Compact Card Preview](assets/preview.png) | ![SalahWidget Jamat Card Preview](assets/preview-jamat.png) |
 
 ## Features
 - **Prayer timings via [AlAdhan Prayer Times API](https://aladhan.com/prayer-times-api):** Displays `Fajr`, `Sunrise`, `Dhuhr`, `Asr`, `Maghrib`, and `Isha` with Hijri & Gregorian dates.
