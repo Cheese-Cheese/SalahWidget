@@ -41,6 +41,8 @@ def make_mock_lucid(cfg: pathlib.Path, with_v1_salah: bool = False) -> dict[path
     (cfg / "Widgets.qml").write_text(widgets_content, encoding="utf-8")
     (cfg / "lucidwidgets" / "WidgetGlyph.qml").write_text('        "sun": "wb_sunny",\n', encoding="utf-8")
     (cfg / "lucidwidgets" / "WidgetFrame.qml").write_text(
+        '    readonly property real bodyW: frame.resizing ? frame.resW / frame.safeZoom : Math.round(frame.bw * frame.sizeScale)\n'
+        '    readonly property real bodyH: frame.resizing ? frame.resH / frame.safeZoom : Math.round(frame.bh * frame.sizeScale)\n'
         '    readonly property bool bare: body.item !== null && body.item.bare === true\n',
         encoding="utf-8",
     )
@@ -50,9 +52,21 @@ def make_mock_lucid(cfg: pathlib.Path, with_v1_salah: bool = False) -> dict[path
     )
     (cfg / "lucidwidgets" / "WidgetMenu.qml").write_text(
         '    readonly property real panelW: Theme.dp(320)\n'
+        '    readonly property var optionList: menu.frame ? Widgets.optionsFor(menu.frame.wtype, menu.frame.wvariant).filter((o) => {\n'
+        '        return o.key !== "tone";\n'
+        '    }) : []\n'
         '    readonly property var otherOptions: menu.optionList.filter((o) => {\n'
         '        return o.type !== "bool";\n'
         '    })\n'
+        '    component Section: Column {\n'
+        '        LText {\n'
+        '            leftPadding: Theme.dp(4)\n'
+        '            role: "labelMedium"\n'
+        '            weight: 620\n'
+        '            color: Theme.primary\n'
+        '            text: sec.title\n'
+        '        }\n\n'
+        '    }\n'
         '                    MaterialShape {\n'
         '                        id: mark\n\n'
         '                        anchors.verticalCenter: parent.verticalCenter\n'
@@ -67,24 +81,13 @@ def make_mock_lucid(cfg: pathlib.Path, with_v1_salah: bool = False) -> dict[path
         '                            color: Theme.fgPrimaryContainer\n'
         '                        }\n\n'
         '                    }\n'
-        '                                readonly property bool value: menu.frame ? menu.frame.opt(brow.modelData.key) === true : brow.modelData.def === true\n\n'
-        '                                width: body.width\n'
-        '                                height: Theme.dp(50)\n'
-        '                                topLeftRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)\n'
-        '                                topRightRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)\n'
-        '                                bottomLeftRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)\n'
-        '                                bottomRightRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)\n'
-        '                                color: Theme.withBlur(Theme.surfaceHigh)\n\n'
-        '                                LText {\n'
-        '                                    anchors.left: parent.left\n'
-        '                                    anchors.leftMargin: Theme.dp(16)\n'
-        '                                    anchors.right: bsw.left\n'
-        '                                    anchors.rightMargin: Theme.dp(10)\n'
-        '                                    anchors.verticalCenter: parent.verticalCenter\n'
-        '                                    role: "bodyMedium"\n'
-        '                                    text: brow.modelData.label\n'
-        '                                    elide: Text.ElideRight\n'
-        '                                }\n'
+        '                // options: switches as one grouped list, choices under their labels\n'
+        '                Section {\n'
+        '                    visible: menu.optionList.length > 0\n'
+        '                    title: I18n.tr("Options")\n\n'
+        '                    Column {\n'
+        '                        visible: menu.boolOptions.length > 0\n'
+        '                    }\n\n'
         '                    Repeater {\n'
         '                        model: menu.otherOptions\n',
         encoding="utf-8",
@@ -131,11 +134,25 @@ def test_fresh_roundtrip() -> None:
         assert (cfg / "lucidsalah" / "SalahWidget.qml").exists()
         assert (cfg / "lucidwidgets" / "SalahWidget.qml").exists()
         assert '"id": "jamat"' in (cfg / "Widgets.qml").read_text(encoding="utf-8")
+        assert '"id": "pill"' in (cfg / "Widgets.qml").read_text(encoding="utf-8")
+        assert '"group": "extras"' in (cfg / "Widgets.qml").read_text(encoding="utf-8")
+        assert '"group": "jamat"' in (cfg / "Widgets.qml").read_text(encoding="utf-8")
+        assert '"key": "visibleRows"' in (cfg / "Widgets.qml").read_text(encoding="utf-8")
+        assert '"key": "hijriOffset"' in (cfg / "Widgets.qml").read_text(encoding="utf-8")
+        assert '"key": "jamatJumuah"' in (cfg / "Widgets.qml").read_text(encoding="utf-8")
         assert '"inputMode": "time"' in (cfg / "Widgets.qml").read_text(encoding="utf-8")
         assert '"salah": "nightlight"' in (cfg / "lucidwidgets" / "WidgetGlyph.qml").read_text(encoding="utf-8")
-        assert "bodyItem" in (cfg / "lucidwidgets" / "WidgetFrame.qml").read_text(encoding="utf-8")
+        frame_txt = (cfg / "lucidwidgets" / "WidgetFrame.qml").read_text(encoding="utf-8")
+        assert "bodyItem" in frame_txt
+        assert "preferredHeight" in frame_txt
         assert 'e.wtype === "salah"' in (cfg / "lucidwidgets" / "WidgetLayer.qml").read_text(encoding="utf-8")
         menu_txt = (cfg / "lucidwidgets" / "WidgetMenu.qml").read_text(encoding="utf-8")
+        assert "optionVisible" in menu_txt
+        assert "id: boolListComp" in menu_txt
+        assert "id: textListComp" in menu_txt
+        assert "expandedGroups" in menu_txt
+        assert "model: menu.optionGroups" in menu_txt
+        assert "model: menu.sliderOptions" in menu_txt
         assert "trow.modelData.whenTrue" in menu_txt
         assert "formatOptionDisplay" in menu_txt
         assert "optionActionLabel" in menu_txt
@@ -179,31 +196,28 @@ def test_upgrade_menu_from_v1_1() -> None:
         # Simulate an older v1.0/v1.1 WidgetMenu patch lacking actionBtn, whenTrue, and formatOptionDisplay
         (cfg / "lucidwidgets" / "WidgetMenu.qml").write_text(
             '    readonly property real panelW: Math.min(Theme.dp(392), menu.fieldW - menu.edge * 2)\n'
+            '    readonly property var boolOptions: menu.optionList.filter((o) => {\n'
+            '        return o.type === "bool";\n'
+            '    })\n'
             '    readonly property var textOptions: menu.optionList.filter((o) => {\n'
             '        return o.type === "text";\n'
             '    })\n'
             '    readonly property var otherOptions: menu.optionList.filter((o) => {\n'
             '        return o.type !== "bool" && o.type !== "text";\n'
             '    })\n'
-            '                                readonly property string hint: {\n'
-            '                                    const h = bi.optionHints[brow.modelData.key];\n'
-            '                                    return h !== undefined && h !== null ? String(h) : "";\n'
-            '                                }\n\n'
-            '                                width: body.width\n'
-            '                                height: brow.hint !== "" ? Theme.dp(58) : Theme.dp(50)\n'
-            '                                topLeftRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)\n'
-            '                                topRightRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)\n'
-            '                                bottomLeftRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)\n'
-            '                                bottomRightRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)\n'
-            '                                color: Theme.withBlur(Theme.surfaceHigh)\n\n'
-            '                                Column {\n'
-            '                                    anchors.left: parent.left\n'
-            '                                    anchors.leftMargin: Theme.dp(16)\n'
-            '                                    anchors.right: bsw.left\n'
-            '                                }\n'
-            '                                Switch {\n'
-            '                                    id: bsw\n'
-            '                                }\n'
+            '    component Section: Column {\n'
+            '        LText {\n'
+            '            leftPadding: Theme.dp(4)\n'
+            '            role: "labelMedium"\n'
+            '            weight: 620\n'
+            '            color: Theme.primary\n'
+            '            text: sec.title\n'
+            '        }\n\n'
+            '    }\n'
+            '                // options: switches as one grouped list, choices under their labels\n'
+            '                Section {\n'
+            '                    visible: menu.optionList.length > 0\n'
+            '                    title: I18n.tr("Options")\n\n'
             '                    Repeater {\n'
             '                        model: menu.textOptions\n\n'
             '                        Column {\n'
@@ -218,6 +232,10 @@ def test_upgrade_menu_from_v1_1() -> None:
 
         subprocess.run([INSTALL_SH, "--lucid-install"], env=env, check=True, stdout=subprocess.DEVNULL)
         menu_txt = (cfg / "lucidwidgets" / "WidgetMenu.qml").read_text(encoding="utf-8")
+        assert "id: boolListComp" in menu_txt, "WidgetMenu was not upgraded with boolListComp"
+        assert "id: textListComp" in menu_txt, "WidgetMenu was not upgraded with textListComp"
+        assert "expandedGroups" in menu_txt, "WidgetMenu was not upgraded with collapsible groups"
+        assert "model: menu.sliderOptions" in menu_txt, "WidgetMenu was not upgraded with sliderOptions"
         assert "brow.actionLabel" in menu_txt, "Switch row was not upgraded with action button"
         assert "optionActionLabel" in menu_txt
         assert "formatOptionDisplay" in menu_txt, "textRep was not upgraded with formatOptionDisplay"

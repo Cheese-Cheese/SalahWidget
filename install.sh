@@ -96,6 +96,12 @@ entry_body = """    }, {
             "blurb": I18n.tr("Adds local masjid jamat times and pre-jamat reminders."),
             "w": 396,
             "h": 372
+        }, {
+            "id": "pill",
+            "name": I18n.tr("Pill"),
+            "blurb": I18n.tr("One-line next prayer capsule with optional jamat countdown."),
+            "w": 312,
+            "h": 56
         }],
         "options": [{
             "key": "autoLocation",
@@ -117,59 +123,126 @@ entry_body = """    }, {
             "def": "",
             "whenFalse": "autoLocation"
         }, {
-            "key": "reminderSound",
-            "label": I18n.tr("Reminder sound"),
-            "type": "bool",
-            "def": false,
-            "variants": ["jamat"]
-        }, {
-            "key": "reminderSoundPath",
-            "label": I18n.tr("Sound file"),
-            "placeholder": I18n.tr("e.g. ~/adhan.ogg"),
-            "type": "text",
-            "def": "",
-            "variants": ["jamat"],
-            "whenTrue": "reminderSound"
-        }, {
             "key": "jamatFajr",
             "label": I18n.tr("Fajr jamat"),
             "placeholder": "e.g. 545 or 05:45",
             "type": "text",
             "inputMode": "time",
+            "group": "jamat",
             "def": "",
-            "variants": ["jamat"]
+            "variants": ["jamat", "pill"]
         }, {
             "key": "jamatDhuhr",
             "label": I18n.tr("Dhuhr jamat"),
             "placeholder": "e.g. 115 or 13:15",
             "type": "text",
             "inputMode": "time",
+            "group": "jamat",
             "def": "",
-            "variants": ["jamat"]
+            "variants": ["jamat", "pill"]
+        }, {
+            "key": "jamatJumuah",
+            "label": I18n.tr("Jumu'ah jamat"),
+            "placeholder": "e.g. 130 or 13:30",
+            "type": "text",
+            "inputMode": "time",
+            "group": "jamat",
+            "def": "",
+            "variants": ["jamat", "pill"]
         }, {
             "key": "jamatAsr",
             "label": I18n.tr("Asr jamat"),
             "placeholder": "e.g. 415 or 16:15",
             "type": "text",
             "inputMode": "time",
+            "group": "jamat",
             "def": "",
-            "variants": ["jamat"]
+            "variants": ["jamat", "pill"]
         }, {
             "key": "jamatMaghrib",
             "label": I18n.tr("Maghrib jamat"),
             "placeholder": "e.g. 610 or 18:10",
             "type": "text",
             "inputMode": "time",
+            "group": "jamat",
             "def": "",
-            "variants": ["jamat"]
+            "variants": ["jamat", "pill"]
         }, {
             "key": "jamatIsha",
             "label": I18n.tr("Isha jamat"),
             "placeholder": "e.g. 830 or 20:30",
             "type": "text",
             "inputMode": "time",
+            "group": "jamat",
             "def": "",
-            "variants": ["jamat"]
+            "variants": ["jamat", "pill"]
+        }, {
+            "key": "reminderSound",
+            "label": I18n.tr("Reminder sound"),
+            "type": "bool",
+            "group": "jamat",
+            "def": false,
+            "variants": ["jamat", "pill"]
+        }, {
+            "key": "reminderSoundPath",
+            "label": I18n.tr("Sound file"),
+            "placeholder": I18n.tr("e.g. ~/adhan.ogg"),
+            "type": "text",
+            "group": "jamat",
+            "def": "",
+            "variants": ["jamat", "pill"],
+            "whenTrue": "reminderSound"
+        }, {
+            "key": "showSunrise",
+            "label": I18n.tr("Sunrise"),
+            "type": "bool",
+            "group": "extras",
+            "def": true,
+            "variants": ["card", "jamat"]
+        }, {
+            "key": "showImsak",
+            "label": I18n.tr("Imsak"),
+            "type": "bool",
+            "group": "extras",
+            "def": false,
+            "variants": ["card", "jamat"]
+        }, {
+            "key": "showSunset",
+            "label": I18n.tr("Sunset"),
+            "type": "bool",
+            "group": "extras",
+            "def": false,
+            "variants": ["card", "jamat"]
+        }, {
+            "key": "showMidnight",
+            "label": I18n.tr("Midnight"),
+            "type": "bool",
+            "group": "extras",
+            "def": false,
+            "variants": ["card", "jamat"]
+        }, {
+            "key": "showFirstthird",
+            "label": I18n.tr("First Third"),
+            "type": "bool",
+            "group": "extras",
+            "def": false,
+            "variants": ["card", "jamat"]
+        }, {
+            "key": "showLastthird",
+            "label": I18n.tr("Last Third"),
+            "type": "bool",
+            "group": "extras",
+            "def": false,
+            "variants": ["card", "jamat"]
+        }, {
+            "key": "visibleRows",
+            "label": I18n.tr("Visible rows"),
+            "type": "slider",
+            "from": 1,
+            "to": 11,
+            "step": 1,
+            "def": 6,
+            "variants": ["card", "jamat"]
         }, {
             "key": "hourMode",
             "label": I18n.tr("Hours"),
@@ -184,6 +257,28 @@ entry_body = """    }, {
             }, {
                 "key": "24",
                 "label": "24"
+            }]
+        }, {
+            "key": "hijriOffset",
+            "label": I18n.tr("Hijri date offset"),
+            "type": "choice",
+            "def": "0",
+            "variants": ["card", "jamat"],
+            "choices": [{
+                "key": "-2",
+                "label": "-2"
+            }, {
+                "key": "-1",
+                "label": "-1"
+            }, {
+                "key": "0",
+                "label": "0"
+            }, {
+                "key": "1",
+                "label": "+1"
+            }, {
+                "key": "2",
+                "label": "+2"
             }]
         }, {
             "key": "method",
@@ -232,7 +327,7 @@ entry_body = """    }, {
     }]"""
 
 if '"id": "salah"' in text:
-    if '"id": "jamat"' in text and '"key": "reminderSound"' in text and '"inputMode": "time"' in text:
+    if '"id": "pill"' in text and '"group": "extras"' in text and '"group": "jamat"' in text and '"key": "visibleRows"' in text and '"key": "hijriOffset"' in text:
         print("Widgets.qml: 'salah' entry already up to date (skipped).")
     else:
         backup_once(widgets_qml)
@@ -279,21 +374,29 @@ if glyph_qml.exists():
         else:
             print("WidgetGlyph.qml: insertion marker not found (skipped).")
 
-# --- WidgetFrame.qml: expose loaded body item for optional menu subtitles ---
+# --- WidgetFrame.qml: expose loaded body item & support optional preferredHeight ---
 frame_qml = lucid / "lucidwidgets" / "WidgetFrame.qml"
 if frame_qml.exists():
     ftext = frame_qml.read_text(encoding="utf-8")
-    if "readonly property Item bodyItem:" in ftext:
-        print("WidgetFrame.qml: bodyItem already exposed (skipped).")
-    else:
+    fchanged = False
+    if "readonly property Item bodyItem:" not in ftext:
         target = "    readonly property bool bare: body.item !== null && body.item.bare === true\n"
         if target in ftext:
             backup_once(frame_qml)
-            frame_qml.write_text(
-                ftext.replace(target, target + "    readonly property Item bodyItem: body.item\n", 1),
-                encoding="utf-8",
-            )
+            ftext = ftext.replace(target, target + "    readonly property Item bodyItem: body.item\n", 1)
+            fchanged = True
             print("WidgetFrame.qml: exposed bodyItem.")
+    old_bodyh = "    readonly property real bodyH: frame.resizing ? frame.resH / frame.safeZoom : Math.round(frame.bh * frame.sizeScale)\n"
+    new_bodyh = "    readonly property real bodyH: frame.resizing ? frame.resH / frame.safeZoom : (body.item !== null && body.item.preferredHeight !== undefined && body.item.preferredHeight > 0 ? Math.round(body.item.preferredHeight * frame.sizeScale) : Math.round(frame.bh * frame.sizeScale))\n"
+    if old_bodyh in ftext:
+        backup_once(frame_qml)
+        ftext = ftext.replace(old_bodyh, new_bodyh, 1)
+        fchanged = True
+        print("WidgetFrame.qml: enabled optional dynamic preferredHeight.")
+    if fchanged:
+        frame_qml.write_text(ftext, encoding="utf-8")
+    else:
+        print("WidgetFrame.qml: already up to date (skipped).")
 
 # --- WidgetLayer.qml: allow inline jamat editing to arm desktop keyboard focus ---
 layer_qml = lucid / "lucidwidgets" / "WidgetLayer.qml"
@@ -309,7 +412,7 @@ if layer_qml.exists():
             layer_qml.write_text(ltext.replace(old_kb, new_kb, 1), encoding="utf-8")
             print("WidgetLayer.qml: enabled inline keyboard focus for salah/jamat.")
 
-# --- WidgetMenu.qml: wider sheet, sibling badge glyph, option subtitles, text fields, Tab cycling, whenTrue ---
+# --- WidgetMenu.qml: wider sheet, sibling badge glyph, option subtitles, collapsible groups, sliders, text fields ---
 menu_qml = lucid / "lucidwidgets" / "WidgetMenu.qml"
 if menu_qml.exists():
     mtext = menu_qml.read_text(encoding="utf-8")
@@ -323,20 +426,107 @@ if menu_qml.exists():
         changed = True
         print("WidgetMenu.qml: widened panelW to Theme.dp(392).")
 
-    old_other = '''    readonly property var otherOptions: menu.optionList.filter((o) => {
-        return o.type !== "bool";
-    })'''
-    new_other = '''    readonly property var textOptions: menu.optionList.filter((o) => {
-        return o.type === "text";
+    old_optlist = '''    readonly property var optionList: menu.frame ? Widgets.optionsFor(menu.frame.wtype, menu.frame.wvariant).filter((o) => {
+        return o.key !== "tone";
+    }) : []'''
+    new_optlist = '''    readonly property var optionList: {
+        if (!menu.frame)
+            return [];
+        const _opts = menu.frame.opts;
+        const bi = menu.frame.bodyItem ? menu.frame.bodyItem : null;
+        return Widgets.optionsFor(menu.frame.wtype, menu.frame.wvariant).filter((o) => {
+            if (o.key === "tone")
+                return false;
+            if (bi && typeof bi.optionVisible === "function")
+                return bi.optionVisible(o) === true;
+            return true;
+        });
+    }'''
+    if old_optlist in mtext:
+        backup_once(menu_qml)
+        mtext = mtext.replace(old_optlist, new_optlist, 1)
+        changed = True
+        print("WidgetMenu.qml: added reactive optionVisible filtering.")
+
+    new_option_filters = '''    readonly property var boolOptions: menu.optionList.filter((o) => {
+        return !o.group && o.type === "bool";
+    })
+    readonly property var textOptions: menu.optionList.filter((o) => {
+        return !o.group && o.type === "text";
+    })
+    readonly property var sliderOptions: menu.optionList.filter((o) => {
+        return !o.group && o.type === "slider";
     })
     readonly property var otherOptions: menu.optionList.filter((o) => {
-        return o.type !== "bool" && o.type !== "text";
+        return !o.group && o.type !== "bool" && o.type !== "text" && o.type !== "slider";
+    })
+    readonly property var optionGroups: {
+        if (!menu.frame)
+            return [];
+        const _opts = menu.frame.opts;
+        const bi = menu.frame.bodyItem ? menu.frame.bodyItem : null;
+        const order = [];
+        const buckets = {};
+        for (let i = 0; i < menu.optionList.length; i++) {
+            const o = menu.optionList[i];
+            if (!o.group)
+                continue;
+            const gid = String(o.group);
+            if (!buckets[gid]) {
+                buckets[gid] = [];
+                order.push(gid);
+            }
+            buckets[gid].push(o);
+        }
+        return order.map((gid) => {
+            const items = buckets[gid];
+            const label = (bi && typeof bi.optionGroupLabel === "function")
+                ? String(bi.optionGroupLabel(gid) || gid)
+                : gid;
+            const summary = (bi && typeof bi.optionGroupSummary === "function")
+                ? String(bi.optionGroupSummary(gid) || "")
+                : "";
+            return {
+                "id": gid,
+                "label": label,
+                "summary": summary,
+                "topTextItems": items.filter((x) => { return x.type === "text" && !x.whenTrue; }),
+                "boolItems": items.filter((x) => { return x.type === "bool"; }),
+                "subTextItems": items.filter((x) => { return x.type === "text" && !!x.whenTrue; })
+            };
+        });
+    }
+    property var expandedGroups: ({})
+
+    function isGroupExpanded(gid) {
+        return menu.expandedGroups[gid] === true;
+    }
+
+    function toggleGroup(gid) {
+        const next = Object.assign({}, menu.expandedGroups);
+        next[gid] = !(next[gid] === true);
+        menu.expandedGroups = next;
+    }'''
+    if "expandedGroups" not in mtext:
+        flt_pat = re.compile(
+            r'    readonly property var boolOptions: menu\.optionList\.filter\(\(o\) => \{\n.*?    readonly property var otherOptions: menu\.optionList\.filter\(\(o\) => \{\n        return o\.type !== [^\n]+\n    \}\)',
+            re.S,
+        )
+        new_mtext, count = flt_pat.subn(new_option_filters, mtext, count=1)
+        if count:
+            backup_once(menu_qml)
+            mtext = new_mtext
+            changed = True
+            print("WidgetMenu.qml: added optionGroups and sliderOptions filters.")
+        else:
+            old_other = '''    readonly property var otherOptions: menu.optionList.filter((o) => {
+        return o.type !== "bool";
     })'''
-    if old_other in mtext:
-        backup_once(menu_qml)
-        mtext = mtext.replace(old_other, new_other, 1)
-        changed = True
-        print("WidgetMenu.qml: added textOptions filter.")
+            if old_other in mtext:
+                backup_once(menu_qml)
+                mtext = mtext.replace(old_other, new_option_filters, 1)
+                changed = True
+                print("WidgetMenu.qml: added optionGroups and sliderOptions filters.")
 
     old_badge = '''                    MaterialShape {
                         id: mark
@@ -383,356 +573,559 @@ if menu_qml.exists():
         changed = True
         print("WidgetMenu.qml: moved badge glyph above MaterialShape.")
 
-    if "brow.hint" not in mtext:
-        old_bool = '''                                readonly property bool value: menu.frame ? menu.frame.opt(brow.modelData.key) === true : brow.modelData.def === true
+    reusable_components = '''        LText {
+            leftPadding: Theme.dp(4)
+            role: "labelMedium"
+            weight: 620
+            color: Theme.primary
+            text: sec.title
+        }
+
+    }
+
+    // reusable grouped switch list (used for ungrouped bool options and collapsible groups)
+    Component {
+        id: boolListComp
+
+        Column {
+            id: boolList
+
+            readonly property var items: boolList.parent && boolList.parent.listItems ? boolList.parent.listItems : []
+
+            width: boolList.parent ? boolList.parent.width : body.width
+            spacing: Theme.dp(2)
+
+            Repeater {
+                model: boolList.items
+
+                Rectangle {
+                    id: brow
+
+                    required property var modelData
+                    required property int index
+                    readonly property bool value: menu.frame ? menu.frame.opt(brow.modelData.key) === true : brow.modelData.def === true
+                    readonly property string hint: {
+                        const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                        if (!bi || bi.optionHints === undefined || !bi.optionHints)
+                            return "";
+                        const h = bi.optionHints[brow.modelData.key];
+                        return h !== undefined && h !== null ? String(h) : "";
+                    }
+                    readonly property string actionLabel: {
+                        const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                        if (!bi || typeof bi.optionActionLabel !== "function")
+                            return "";
+                        return String(bi.optionActionLabel(brow.modelData.key) || "");
+                    }
+
+                    width: boolList.width
+                    height: brow.hint !== "" ? Theme.dp(58) : Theme.dp(50)
+                    topLeftRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
+                    topRightRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
+                    bottomLeftRadius: brow.index === boolList.items.length - 1 ? Theme.rad(18) : Theme.dp(4)
+                    bottomRightRadius: brow.index === boolList.items.length - 1 ? Theme.rad(18) : Theme.dp(4)
+                    color: Theme.withBlur(Theme.surfaceHigh)
+
+                    Column {
+                        anchors.left: parent.left
+                        anchors.leftMargin: Theme.dp(16)
+                        anchors.right: actionBtn.visible ? actionBtn.left : bsw.left
+                        anchors.rightMargin: Theme.dp(10)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Theme.dp(1)
+
+                        LText {
+                            width: parent.width
+                            role: "bodyMedium"
+                            text: brow.modelData.label
+                            elide: Text.ElideRight
+                        }
+
+                        LText {
+                            visible: brow.hint !== ""
+                            width: parent.width
+                            role: "bodySmall"
+                            color: Theme.subtext
+                            text: brow.hint
+                            elide: Text.ElideRight
+                        }
+
+                    }
+
+                    Button {
+                        id: actionBtn
+
+                        visible: brow.actionLabel !== ""
+                        anchors.right: bsw.left
+                        anchors.rightMargin: Theme.dp(8)
+                        anchors.verticalCenter: parent.verticalCenter
+                        variant: "tonal"
+                        size: "xs"
+                        text: brow.actionLabel
+                        onClicked: {
+                            const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                            if (bi && typeof bi.triggerOptionAction === "function")
+                                bi.triggerOptionAction(brow.modelData.key);
+                        }
+                    }
+
+                    Switch {
+                        id: bsw
+
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.dp(12)
+                        anchors.verticalCenter: parent.verticalCenter
+                        checked: brow.value
+                        onToggled: (v) => {
+                            if (menu.frame)
+                                menu.frame.setOpt(brow.modelData.key, v);
+
+                        }
+                    }
+
+                }
+
+            }
+
+        }
+
+    }
+
+    // reusable text input list with smart time formatting, 12/24h display, and Tab cycling
+    Component {
+        id: textListComp
+
+        Column {
+            id: textList
+
+            readonly property var items: textList.parent && textList.parent.listItems ? textList.parent.listItems : []
+
+            function focusTextAt(fromIdx, step) {
+                const n = textRep.count;
+                for (let offset = 1; offset <= n; offset++) {
+                    const idx = (fromIdx + step * offset + n * 2) % n;
+                    const it = textRep.itemAt(idx);
+                    if (it && it.shown && it.field) {
+                        it.field.input.forceActiveFocus();
+                        it.field.input.selectAll();
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            function formatDisplayText(key, raw, focused) {
+                const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                if (bi && typeof bi.formatOptionDisplay === "function")
+                    return String(bi.formatOptionDisplay(key, raw, focused));
+                return String(raw || "");
+            }
+
+            function formatTimeText(key, raw, prevRaw) {
+                const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                if (bi && typeof bi.formatOptionInput === "function")
+                    return String(bi.formatOptionInput(key, raw, prevRaw));
+                const filtered = String(raw || "").replace(/[^0-9:]/g, "");
+                let out = "";
+                let seenColon = false;
+                for (let i = 0; i < filtered.length; i++) {
+                    const ch = filtered[i];
+                    if (ch === ":") {
+                        if (!seenColon && out.length > 0 && out.length <= 2) {
+                            out += ":";
+                            seenColon = true;
+                        }
+                        continue;
+                    }
+                    out += ch;
+                }
+                if (seenColon) {
+                    const parts = out.split(":");
+                    return parts[0].slice(0, 2) + ":" + (parts[1] || "").slice(0, 2);
+                }
+                const digits = out.slice(0, 4);
+                return digits.length <= 2 ? digits : (digits.slice(0, digits.length - 2) + ":" + digits.slice(-2));
+            }
+
+            function commitTextOption(key, raw) {
+                if (!menu.frame)
+                    return "";
+                const bi = menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                const val = (bi && typeof bi.normalizeOptionValue === "function")
+                    ? String(bi.normalizeOptionValue(key, raw))
+                    : String(raw || "").trim();
+                menu.frame.setOpt(key, val);
+                return val;
+            }
+
+            width: textList.parent ? textList.parent.width : body.width
+            spacing: Theme.dp(6)
+
+            Repeater {
+                id: textRep
+
+                model: textList.items
+
+                Column {
+                    id: trow
+
+                    required property var modelData
+                    required property int index
+                    readonly property alias field: tfield
+                    readonly property bool isTimeMode: trow.modelData.inputMode === "time"
+                    readonly property string savedVal: menu.frame && menu.frame.opt(trow.modelData.key) !== undefined ? String(menu.frame.opt(trow.modelData.key)) : String(trow.modelData.def || "")
+                    readonly property string displayVal: trow.isTimeMode
+                        ? textList.formatDisplayText(trow.modelData.key, trow.savedVal, tfield.active)
+                        : trow.savedVal
+                    readonly property bool shown: {
+                        if (trow.modelData.whenTrue)
+                            return menu.frame ? menu.frame.opt(trow.modelData.whenTrue) === true : false;
+                        if (trow.modelData.whenFalse)
+                            return menu.frame ? menu.frame.opt(trow.modelData.whenFalse) !== true : true;
+                        return true;
+                    }
+
+                    visible: trow.shown
+                    width: textList.width
+                    topPadding: Theme.dp(4)
+                    spacing: Theme.dp(6)
+
+                    TextField {
+                        id: tfield
+
+                        property bool _formatting: false
+                        property string _prevText: ""
+                        property bool _dirty: false
+
+                        width: textList.width
+                        variant: "outlined"
+                        label: trow.modelData.label || ""
+                        placeholder: trow.modelData.placeholder || ""
+                        text: trow.displayVal
+                        input.inputMethodHints: trow.isTimeMode ? Qt.ImhDigitsOnly : Qt.ImhNone
+                        input.maximumLength: (trow.isTimeMode && tfield.active) ? 5 : 32767
+                        input.validator: (trow.isTimeMode && tfield.active) ? timeVal : null
+
+                        RegularExpressionValidator {
+                            id: timeVal
+
+                            regularExpression: /^[0-9:]{0,5}$/
+                        }
+
+                        onActiveChanged: {
+                            if (!trow.isTimeMode)
+                                return;
+                            tfield._formatting = true;
+                            if (active) {
+                                tfield._dirty = false;
+                                const ed = textList.formatDisplayText(trow.modelData.key, trow.savedVal, true);
+                                tfield.text = ed;
+                                tfield._prevText = ed;
+                                Qt.callLater(() => {
+                                    if (tfield.active)
+                                        tfield.input.selectAll();
+                                });
+                            } else {
+                                tfield.text = textList.formatDisplayText(trow.modelData.key, trow.savedVal, false);
+                            }
+                            tfield._formatting = false;
+                        }
+
+                        onTextEdited: {
+                            tfield._dirty = true;
+                            if (!trow.isTimeMode || tfield._formatting)
+                                return;
+                            const fmt = textList.formatTimeText(trow.modelData.key, tfield.text, tfield._prevText);
+                            if (fmt !== tfield.text) {
+                                tfield._formatting = true;
+                                tfield.text = fmt;
+                                tfield.input.cursorPosition = fmt.length;
+                                tfield._formatting = false;
+                            }
+                            tfield._prevText = tfield.text;
+                        }
+                        Keys.onTabPressed: (event) => {
+                            if (tfield._dirty || !trow.isTimeMode) {
+                                const val = textList.commitTextOption(trow.modelData.key, tfield.text);
+                                tfield._formatting = true;
+                                tfield.text = textList.formatDisplayText(trow.modelData.key, val, false);
+                                tfield._formatting = false;
+                                tfield._dirty = false;
+                            }
+                            event.accepted = textList.focusTextAt(trow.index, 1);
+                        }
+                        Keys.onBacktabPressed: (event) => {
+                            if (tfield._dirty || !trow.isTimeMode) {
+                                const val = textList.commitTextOption(trow.modelData.key, tfield.text);
+                                tfield._formatting = true;
+                                tfield.text = textList.formatDisplayText(trow.modelData.key, val, false);
+                                tfield._formatting = false;
+                                tfield._dirty = false;
+                            }
+                            event.accepted = textList.focusTextAt(trow.index, -1);
+                        }
+                        onAccepted: {
+                            const val = textList.commitTextOption(trow.modelData.key, tfield.text);
+                            tfield._formatting = true;
+                            tfield.text = textList.formatDisplayText(trow.modelData.key, val, false);
+                            tfield._formatting = false;
+                            tfield._dirty = false;
+                            tfield.input.focus = false;
+                        }
+                        Connections {
+                            target: tfield.input
+                            function onEditingFinished() {
+                                if (!tfield._dirty && trow.isTimeMode)
+                                    return;
+                                const val = textList.commitTextOption(trow.modelData.key, tfield.text);
+                                tfield._formatting = true;
+                                tfield.text = textList.formatDisplayText(trow.modelData.key, val, false);
+                                tfield._formatting = false;
+                                tfield._dirty = false;
+                            }
+                        }
+                        Connections {
+                            target: trow
+                            function onDisplayValChanged() {
+                                if (!tfield.active) {
+                                    tfield._formatting = true;
+                                    tfield.text = trow.displayVal;
+                                    tfield._formatting = false;
+                                }
+                            }
+                        }
+                    }
+
+                }
+
+            }
+
+        }
+
+    }'''
+    section_anchor = '''        LText {
+            leftPadding: Theme.dp(4)
+            role: "labelMedium"
+            weight: 620
+            color: Theme.primary
+            text: sec.title
+        }
+
+    }'''
+    if "id: boolListComp" not in mtext and section_anchor in mtext:
+        backup_once(menu_qml)
+        mtext = mtext.replace(section_anchor, reusable_components, 1)
+        changed = True
+        print("WidgetMenu.qml: added boolListComp and textListComp components.")
+
+    options_body = '''                // options: switches, collapsible dropdown groups, sliders, and choices
+                Section {
+                    visible: menu.optionList.length > 0
+                    title: I18n.tr("Options")
+
+                    Loader {
+                        property var listItems: menu.boolOptions
+
+                        visible: menu.boolOptions.length > 0
+                        active: menu.boolOptions.length > 0
+                        width: body.width
+                        sourceComponent: boolListComp
+                    }
+
+                    Loader {
+                        property var listItems: menu.textOptions
+
+                        visible: menu.textOptions.length > 0
+                        active: menu.textOptions.length > 0
+                        width: body.width
+                        sourceComponent: textListComp
+                    }
+
+                    // collapsible option groups (e.g. Jamat timings, Extra timings)
+                    Repeater {
+                        model: menu.optionGroups
+
+                        Column {
+                            id: grp
+
+                            required property var modelData
+                            readonly property bool expanded: menu.isGroupExpanded(grp.modelData.id)
+
+                            width: body.width
+                            topPadding: Theme.dp(2)
+                            spacing: Theme.dp(8)
+
+                            Rectangle {
+                                id: grpHeader
 
                                 width: body.width
-                                height: Theme.dp(50)
-                                topLeftRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
-                                topRightRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
-                                bottomLeftRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)
-                                bottomRightRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)
+                                height: Theme.dp(46)
+                                radius: grp.expanded ? Theme.rad(14) : Theme.rad(18)
                                 color: Theme.withBlur(Theme.surfaceHigh)
+                                border.width: grp.expanded ? 1 : 0
+                                border.color: Theme.alpha(Theme.primary, 0.35)
 
                                 LText {
                                     anchors.left: parent.left
                                     anchors.leftMargin: Theme.dp(16)
-                                    anchors.right: bsw.left
-                                    anchors.rightMargin: Theme.dp(10)
+                                    anchors.right: grpSummary.left
+                                    anchors.rightMargin: Theme.dp(8)
                                     anchors.verticalCenter: parent.verticalCenter
                                     role: "bodyMedium"
-                                    text: brow.modelData.label
+                                    weight: 560
+                                    color: grp.expanded ? Theme.primary : Theme.text
+                                    text: grp.modelData.label
                                     elide: Text.ElideRight
-                                }'''
-        new_bool = '''                                readonly property bool value: menu.frame ? menu.frame.opt(brow.modelData.key) === true : brow.modelData.def === true
-                                readonly property string hint: {
-                                    const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
-                                    if (!bi || bi.optionHints === undefined || !bi.optionHints)
-                                        return "";
-                                    const h = bi.optionHints[brow.modelData.key];
-                                    return h !== undefined && h !== null ? String(h) : "";
-                                }
-                                readonly property string actionLabel: {
-                                    const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
-                                    if (!bi || typeof bi.optionActionLabel !== "function")
-                                        return "";
-                                    return String(bi.optionActionLabel(brow.modelData.key) || "");
                                 }
 
-                                width: body.width
-                                height: brow.hint !== "" ? Theme.dp(58) : Theme.dp(50)
-                                topLeftRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
-                                topRightRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
-                                bottomLeftRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)
-                                bottomRightRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)
-                                color: Theme.withBlur(Theme.surfaceHigh)
+                                LText {
+                                    id: grpSummary
 
-                                Column {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: Theme.dp(16)
-                                    anchors.right: actionBtn.visible ? actionBtn.left : bsw.left
-                                    anchors.rightMargin: Theme.dp(10)
+                                    visible: grp.modelData.summary !== ""
+                                    anchors.right: grpChevron.left
+                                    anchors.rightMargin: Theme.dp(6)
                                     anchors.verticalCenter: parent.verticalCenter
-                                    spacing: Theme.dp(1)
-
-                                    LText {
-                                        width: parent.width
-                                        role: "bodyMedium"
-                                        text: brow.modelData.label
-                                        elide: Text.ElideRight
-                                    }
-
-                                    LText {
-                                        visible: brow.hint !== ""
-                                        width: parent.width
-                                        role: "bodySmall"
-                                        color: Theme.subtext
-                                        text: brow.hint
-                                        elide: Text.ElideRight
-                                    }
-
+                                    role: "labelSmall"
+                                    color: Theme.subtext
+                                    text: grp.modelData.summary
                                 }
 
-                                Button {
-                                    id: actionBtn
+                                Icon {
+                                    id: grpChevron
 
-                                    visible: brow.actionLabel !== ""
-                                    anchors.right: bsw.left
-                                    anchors.rightMargin: Theme.dp(8)
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: Theme.dp(12)
                                     anchors.verticalCenter: parent.verticalCenter
-                                    variant: "tonal"
-                                    size: "xs"
-                                    text: brow.actionLabel
-                                    onClicked: {
-                                        const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
-                                        if (bi && typeof bi.triggerOptionAction === "function")
-                                            bi.triggerOptionAction(brow.modelData.key);
-                                    }
-                                }'''
-        if old_bool in mtext:
-            backup_once(menu_qml)
-            mtext = mtext.replace(old_bool, new_bool, 1)
-            changed = True
-            print("WidgetMenu.qml: added optional switch subtitle hint and action button.")
-    elif "brow.actionLabel" not in mtext:
-        old_hint_block = '''                                    const h = bi.optionHints[brow.modelData.key];
-                                    return h !== undefined && h !== null ? String(h) : "";
+                                    name: grp.expanded ? "expand_more" : "chevron_right"
+                                    size: Theme.dp(20)
+                                    color: grp.expanded ? Theme.primary : Theme.subtext
                                 }
 
+                                StateLayer {
+                                    radius: parent.radius
+                                    onClicked: menu.toggleGroup(grp.modelData.id)
+                                }
+
+                            }
+
+                            Column {
+                                visible: grp.expanded
                                 width: body.width
-                                height: brow.hint !== "" ? Theme.dp(58) : Theme.dp(50)
-                                topLeftRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
-                                topRightRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
-                                bottomLeftRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)
-                                bottomRightRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)
-                                color: Theme.withBlur(Theme.surfaceHigh)
+                                spacing: Theme.dp(6)
 
-                                Column {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: Theme.dp(16)
-                                    anchors.right: bsw.left'''
-        new_hint_block = '''                                    const h = bi.optionHints[brow.modelData.key];
-                                    return h !== undefined && h !== null ? String(h) : "";
-                                }
-                                readonly property string actionLabel: {
-                                    const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
-                                    if (!bi || typeof bi.optionActionLabel !== "function")
-                                        return "";
-                                    return String(bi.optionActionLabel(brow.modelData.key) || "");
+                                Loader {
+                                    property var listItems: grp.modelData.topTextItems
+
+                                    visible: grp.modelData.topTextItems.length > 0
+                                    active: grp.expanded && grp.modelData.topTextItems.length > 0
+                                    width: body.width
+                                    sourceComponent: textListComp
                                 }
 
-                                width: body.width
-                                height: brow.hint !== "" ? Theme.dp(58) : Theme.dp(50)
-                                topLeftRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
-                                topRightRadius: brow.index === 0 ? Theme.rad(18) : Theme.dp(4)
-                                bottomLeftRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)
-                                bottomRightRadius: brow.index === menu.boolOptions.length - 1 ? Theme.rad(18) : Theme.dp(4)
-                                color: Theme.withBlur(Theme.surfaceHigh)
+                                Loader {
+                                    property var listItems: grp.modelData.boolItems
 
-                                Column {
-                                    anchors.left: parent.left
-                                    anchors.leftMargin: Theme.dp(16)
-                                    anchors.right: actionBtn.visible ? actionBtn.left : bsw.left'''
-        action_anchor = '''                                Switch {
-                                    id: bsw'''
-        action_btn = '''                                Button {
-                                    id: actionBtn
-
-                                    visible: brow.actionLabel !== ""
-                                    anchors.right: bsw.left
-                                    anchors.rightMargin: Theme.dp(8)
-                                    anchors.verticalCenter: parent.verticalCenter
-                                    variant: "tonal"
-                                    size: "xs"
-                                    text: brow.actionLabel
-                                    onClicked: {
-                                        const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
-                                        if (bi && typeof bi.triggerOptionAction === "function")
-                                            bi.triggerOptionAction(brow.modelData.key);
-                                    }
+                                    visible: grp.modelData.boolItems.length > 0
+                                    active: grp.expanded && grp.modelData.boolItems.length > 0
+                                    width: body.width
+                                    sourceComponent: boolListComp
                                 }
 
-                                Switch {
-                                    id: bsw'''
-        if old_hint_block in mtext and action_anchor in mtext:
-            backup_once(menu_qml)
-            mtext = mtext.replace(old_hint_block, new_hint_block, 1)
-            mtext = mtext.replace(action_anchor, action_btn, 1)
-            changed = True
-            print("WidgetMenu.qml: upgraded switch row with action button.")
+                                Loader {
+                                    property var listItems: grp.modelData.subTextItems
 
-    anchor_rep = '''                    Repeater {
-                        model: menu.otherOptions'''
-    text_rep = '''                    Repeater {
-                        id: textRep
-
-                        model: menu.textOptions
-
-                        function focusTextAt(fromIdx, step) {
-                            const n = textRep.count;
-                            for (let offset = 1; offset <= n; offset++) {
-                                const idx = (fromIdx + step * offset + n * 2) % n;
-                                const it = textRep.itemAt(idx);
-                                if (it && it.shown && it.field) {
-                                    it.field.input.forceActiveFocus();
-                                    it.field.input.selectAll();
-                                    return true;
+                                    visible: grp.modelData.subTextItems.length > 0
+                                    active: grp.expanded && grp.modelData.subTextItems.length > 0
+                                    width: body.width
+                                    sourceComponent: textListComp
                                 }
+
                             }
-                            return false;
+
                         }
 
-                        function formatDisplayText(key, raw, focused) {
-                            const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
-                            if (bi && typeof bi.formatOptionDisplay === "function")
-                                return String(bi.formatOptionDisplay(key, raw, focused));
-                            return String(raw || "");
-                        }
+                    }
 
-                        function formatTimeText(key, raw, prevRaw) {
-                            const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
-                            if (bi && typeof bi.formatOptionInput === "function")
-                                return String(bi.formatOptionInput(key, raw, prevRaw));
-                            const filtered = String(raw || "").replace(/[^0-9:]/g, "");
-                            let out = "";
-                            let seenColon = false;
-                            for (let i = 0; i < filtered.length; i++) {
-                                const ch = filtered[i];
-                                if (ch === ":") {
-                                    if (!seenColon && out.length > 0 && out.length <= 2) {
-                                        out += ":";
-                                        seenColon = true;
-                                    }
-                                    continue;
-                                }
-                                out += ch;
-                            }
-                            if (seenColon) {
-                                const parts = out.split(":");
-                                return parts[0].slice(0, 2) + ":" + (parts[1] || "").slice(0, 2);
-                            }
-                            const digits = out.slice(0, 4);
-                            return digits.length <= 2 ? digits : (digits.slice(0, digits.length - 2) + ":" + digits.slice(-2));
-                        }
-
-                        function commitTextOption(key, raw) {
-                            if (!menu.frame)
-                                return "";
-                            const bi = menu.frame.bodyItem ? menu.frame.bodyItem : null;
-                            const val = (bi && typeof bi.normalizeOptionValue === "function")
-                                ? String(bi.normalizeOptionValue(key, raw))
-                                : String(raw || "").trim();
-                            menu.frame.setOpt(key, val);
-                            return val;
-                        }
+                    // slider options (e.g. Visible rows)
+                    Repeater {
+                        model: menu.sliderOptions
 
                         Column {
-                            id: trow
+                            id: srow
 
                             required property var modelData
-                            required property int index
-                            readonly property alias field: tfield
-                            readonly property bool isTimeMode: trow.modelData.inputMode === "time"
-                            readonly property string savedVal: menu.frame && menu.frame.opt(trow.modelData.key) !== undefined ? String(menu.frame.opt(trow.modelData.key)) : String(trow.modelData.def || "")
-                            readonly property string displayVal: trow.isTimeMode
-                                ? textRep.formatDisplayText(trow.modelData.key, trow.savedVal, tfield.active)
-                                : trow.savedVal
-                            readonly property bool shown: {
-                                if (trow.modelData.whenTrue)
-                                    return menu.frame ? menu.frame.opt(trow.modelData.whenTrue) === true : false;
-                                if (trow.modelData.whenFalse)
-                                    return menu.frame ? menu.frame.opt(trow.modelData.whenFalse) !== true : true;
-                                return true;
+                            readonly property var bounds: {
+                                const bi = menu.frame && menu.frame.bodyItem ? menu.frame.bodyItem : null;
+                                if (bi && typeof bi.sliderBounds === "function") {
+                                    const b = bi.sliderBounds(srow.modelData.key);
+                                    if (b)
+                                        return b;
+                                }
+                                return {
+                                    "from": srow.modelData.from !== undefined ? Number(srow.modelData.from) : 0,
+                                    "to": srow.modelData.to !== undefined ? Number(srow.modelData.to) : 10,
+                                    "step": srow.modelData.step !== undefined ? Number(srow.modelData.step) : 1
+                                };
+                            }
+                            readonly property real rawVal: {
+                                const v = menu.frame ? menu.frame.opt(srow.modelData.key) : srow.modelData.def;
+                                const n = Number(v);
+                                return isNaN(n) ? Number(srow.bounds.to) : n;
+                            }
+                            readonly property real clampedVal: Math.max(srow.bounds.from, Math.min(srow.bounds.to, srow.rawVal))
+                            property real previewVal: srow.clampedVal
+
+                            onClampedValChanged: {
+                                if (!slCtrl.dragging)
+                                    srow.previewVal = srow.clampedVal;
                             }
 
-                            visible: trow.shown
                             width: body.width
                             topPadding: Theme.dp(4)
                             spacing: Theme.dp(6)
 
-                            TextField {
-                                id: tfield
+                            Item {
+                                width: body.width
+                                height: Theme.dp(18)
 
-                                property bool _formatting: false
-                                property string _prevText: ""
-                                property bool _dirty: false
+                                LText {
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: Theme.dp(4)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "bodyMedium"
+                                    text: srow.modelData.label
+                                }
+
+                                LText {
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: Theme.dp(4)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    role: "labelMedium"
+                                    color: Theme.primary
+                                    tabular: true
+                                    text: Math.round(slCtrl.dragging ? slCtrl.live : srow.previewVal) + " / " + Math.round(srow.bounds.to)
+                                }
+
+                            }
+
+                            Slider {
+                                id: slCtrl
 
                                 width: body.width
-                                variant: "outlined"
-                                label: trow.modelData.label || ""
-                                placeholder: trow.modelData.placeholder || ""
-                                text: trow.displayVal
-                                input.inputMethodHints: trow.isTimeMode ? Qt.ImhDigitsOnly : Qt.ImhNone
-                                input.maximumLength: (trow.isTimeMode && tfield.active) ? 5 : 32767
-                                input.validator: (trow.isTimeMode && tfield.active) ? timeVal : null
-
-                                RegularExpressionValidator {
-                                    id: timeVal
-
-                                    regularExpression: /^[0-9:]{0,5}$/
+                                size: "xs"
+                                from: srow.bounds.from
+                                to: srow.bounds.to
+                                stepSize: srow.bounds.step
+                                value: srow.clampedVal
+                                valueText: (v) => String(Math.round(v))
+                                onMoved: (val) => {
+                                    srow.previewVal = Math.round(val);
                                 }
-
-                                onActiveChanged: {
-                                    if (!trow.isTimeMode)
-                                        return;
-                                    tfield._formatting = true;
-                                    if (active) {
-                                        tfield._dirty = false;
-                                        const ed = textRep.formatDisplayText(trow.modelData.key, trow.savedVal, true);
-                                        tfield.text = ed;
-                                        tfield._prevText = ed;
-                                        Qt.callLater(() => {
-                                            if (tfield.active)
-                                                tfield.input.selectAll();
-                                        });
-                                    } else {
-                                        tfield.text = textRep.formatDisplayText(trow.modelData.key, trow.savedVal, false);
-                                    }
-                                    tfield._formatting = false;
-                                }
-
-                                onTextEdited: {
-                                    tfield._dirty = true;
-                                    if (!trow.isTimeMode || tfield._formatting)
-                                        return;
-                                    const fmt = textRep.formatTimeText(trow.modelData.key, tfield.text, tfield._prevText);
-                                    if (fmt !== tfield.text) {
-                                        tfield._formatting = true;
-                                        tfield.text = fmt;
-                                        tfield.input.cursorPosition = fmt.length;
-                                        tfield._formatting = false;
-                                    }
-                                    tfield._prevText = tfield.text;
-                                }
-                                Keys.onTabPressed: (event) => {
-                                    if (tfield._dirty || !trow.isTimeMode) {
-                                        const val = textRep.commitTextOption(trow.modelData.key, tfield.text);
-                                        tfield._formatting = true;
-                                        tfield.text = textRep.formatDisplayText(trow.modelData.key, val, false);
-                                        tfield._formatting = false;
-                                        tfield._dirty = false;
-                                    }
-                                    event.accepted = textRep.focusTextAt(trow.index, 1);
-                                }
-                                Keys.onBacktabPressed: (event) => {
-                                    if (tfield._dirty || !trow.isTimeMode) {
-                                        const val = textRep.commitTextOption(trow.modelData.key, tfield.text);
-                                        tfield._formatting = true;
-                                        tfield.text = textRep.formatDisplayText(trow.modelData.key, val, false);
-                                        tfield._formatting = false;
-                                        tfield._dirty = false;
-                                    }
-                                    event.accepted = textRep.focusTextAt(trow.index, -1);
-                                }
-                                onAccepted: {
-                                    const val = textRep.commitTextOption(trow.modelData.key, tfield.text);
-                                    tfield._formatting = true;
-                                    tfield.text = textRep.formatDisplayText(trow.modelData.key, val, false);
-                                    tfield._formatting = false;
-                                    tfield._dirty = false;
-                                    tfield.input.focus = false;
-                                }
-                                Connections {
-                                    target: tfield.input
-                                    function onEditingFinished() {
-                                        if (!tfield._dirty && trow.isTimeMode)
-                                            return;
-                                        const val = textRep.commitTextOption(trow.modelData.key, tfield.text);
-                                        tfield._formatting = true;
-                                        tfield.text = textRep.formatDisplayText(trow.modelData.key, val, false);
-                                        tfield._formatting = false;
-                                        tfield._dirty = false;
-                                    }
-                                }
-                                Connections {
-                                    target: trow
-                                    function onDisplayValChanged() {
-                                        if (!tfield.active) {
-                                            tfield._formatting = true;
-                                            tfield.text = trow.displayVal;
-                                            tfield._formatting = false;
-                                        }
-                                    }
+                                onReleased: (val) => {
+                                    const rounded = Math.round(val);
+                                    srow.previewVal = rounded;
+                                    if (menu.frame)
+                                        menu.frame.setOpt(srow.modelData.key, rounded);
                                 }
                             }
 
@@ -742,23 +1135,17 @@ if menu_qml.exists():
 
                     Repeater {
                         model: menu.otherOptions'''
-    if "model: menu.textOptions" not in mtext:
-        if anchor_rep in mtext:
-            backup_once(menu_qml)
-            mtext = mtext.replace(anchor_rep, text_rep, 1)
-            changed = True
-            print("WidgetMenu.qml: added text field option renderer.")
-    elif any(marker not in mtext for marker in ("formatOptionDisplay", "formatOptionInput", "trow.modelData.whenTrue", "focusTextAt")):
-        rep_pat = re.compile(
-            r'                    Repeater \{\n(?:                        id: textRep\n\n)?                        model: menu\.textOptions\n.*?                    Repeater \{\n                        model: menu\.otherOptions',
+    if "model: menu.optionGroups" not in mtext:
+        opt_sec_pat = re.compile(
+            r'                // options: [^\n]+\n                Section \{\n                    visible: menu\.optionList\.length > 0\n.*?                    Repeater \{\n                        model: menu\.otherOptions',
             re.S,
         )
-        new_mtext, count = rep_pat.subn(text_rep, mtext, count=1)
+        new_mtext, count = opt_sec_pat.subn(options_body, mtext, count=1)
         if count:
             backup_once(menu_qml)
             mtext = new_mtext
             changed = True
-            print("WidgetMenu.qml: upgraded text field option renderer to latest version.")
+            print("WidgetMenu.qml: upgraded options section with groups and sliders.")
 
     if changed:
         menu_qml.write_text(mtext, encoding="utf-8")
@@ -793,7 +1180,8 @@ PY
     echo ""
     echo "Add compact card:  qs ipc call widgets add salah card"
     echo "Add jamat card:    qs ipc call widgets add salah jamat"
-    echo "Right-click the card to configure Auto location, City/Country, Jamat times, Reminder sound, Hours, Calculation, and Asr juristic."
+    echo "Add minimal pill:  qs ipc call widgets add salah pill"
+    echo "Right-click the card to configure Auto location, City/Country, Jamat timings, Extra timings, Visible rows, Hours, Calculation, and Asr juristic."
 }
 
 uninstall_lucid() {

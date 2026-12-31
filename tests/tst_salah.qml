@@ -375,4 +375,163 @@ TestCase {
         compare(w.parseOffsetMinutes("-0500"), -300);
         compare(w.parseOffsetMinutes("bad"), null);
     }
+
+    function test_friday_jumuah_label_and_override() {
+        // 2026-12-25 is a Friday (11:00 IST == 05:30 UTC)
+        w.now = new Date(Date.UTC(2026, 11, 25, 5, 30, 0));
+        w.locationOffsetMin = 330;
+        w.hasLocationOffset = true;
+        w.enableJumuah = true;
+        w.showJamat = true;
+        compare(w.isFriday, true);
+        compare(w.displayPrayerName("Dhuhr"), "Jumu'ah");
+
+        // Falls back to Dhuhr jamat when Jumuah override is blank
+        w.jamatTimes = { "Fajr": "05:45", "Dhuhr": "13:00", "Jumuah": "", "Asr": "16:15", "Maghrib": "18:15", "Isha": "20:00" };
+        compare(w.getJamatTime("Dhuhr"), "13:00");
+
+        // Uses Jumuah override on Friday
+        w.jamatTimes = { "Fajr": "05:45", "Dhuhr": "13:00", "Jumuah": "13:30", "Asr": "16:15", "Maghrib": "18:15", "Isha": "20:00" };
+        compare(w.getJamatTime("Dhuhr"), "13:30");
+
+        const res = w.computeNextPrayer(sampleTimings(), w.now, 330, true, w.jamatTimes, true, true);
+        compare(res.name, "Dhuhr");
+        compare(res.time, "13:30");
+        compare(res.isJamat, true);
+        compare(w.displayPrayerName(res.name), "Jumu'ah");
+
+        // Friday reminder notification uses "Jumu'ah"
+        w.liveFetch = true;
+        w.todayKey = "2026-12-25";
+        w.reminderOffsets = { "Fajr": 0, "Dhuhr": -10, "Asr": 0, "Maghrib": 0, "Isha": 0 };
+        w.checkReminders(new Date(Date.UTC(2026, 11, 25, 7, 50, 0))); // 13:20 IST == 13:30 - 10m
+        compare(ProcessRecorder.commands.length, 1);
+        compare(ProcessRecorder.commands[0][5], "Jumu'ah Jamat in 10 min");
+
+        // On Saturday (2026-12-26), regular Dhuhr is used again
+        w.liveFetch = false;
+        w.now = new Date(Date.UTC(2026, 11, 26, 5, 30, 0));
+        compare(w.isFriday, false);
+        compare(w.displayPrayerName("Dhuhr"), "Dhuhr");
+        compare(w.getJamatTime("Dhuhr"), "13:00");
+    }
+
+    function test_hijri_offset_and_rollover() {
+        const rajab30 = { "day": 30, "month": 7, "monthEn": "Rajab", "year": 1448 };
+        compare(w.adjustHijriDate(rajab30, 0), "30 Rajab 1448 AH");
+        compare(w.adjustHijriDate(rajab30, 1), "1 Sha'ban 1448 AH");
+        compare(w.adjustHijriDate(rajab30, 2), "2 Sha'ban 1448 AH");
+        compare(w.adjustHijriDate(rajab30, -1), "29 Rajab 1448 AH");
+
+        // Year boundary forward: 29 Dhu al-Hijjah 1448 -> 1 Muharram 1449
+        const endYear = { "day": 29, "month": 12, "monthEn": "Dhu al-Hijjah", "year": 1448 };
+        compare(w.adjustHijriDate(endYear, 1), "1 Muharram 1449 AH");
+
+        // Year boundary backward: 1 Muharram 1449 -> 29 Dhu al-Hijjah 1448
+        const startYear = { "day": 1, "month": 1, "monthEn": "Muharram", "year": 1449 };
+        compare(w.adjustHijriDate(startYear, -1), "29 Dhu al-Hijjah 1448 AH");
+
+        // Clamped to -2..+2
+        compare(w.adjustHijriDate(rajab30, 10), "2 Sha'ban 1448 AH");
+        compare(w.adjustHijriDate(rajab30, -10), "28 Rajab 1448 AH");
+    }
+
+    function test_extra_timings_and_sunrise_toggles() {
+        w.showSunrise = true;
+        w.showImsak = false;
+        w.showSunset = false;
+        w.showMidnight = false;
+        w.showFirstthird = false;
+        w.showLastthird = false;
+        compare(w.visibleScheduleKeys.length, 6);
+
+        w.showSunrise = false;
+        compare(w.visibleScheduleKeys.length, 5);
+        verify(w.visibleScheduleKeys.indexOf("Sunrise") < 0);
+
+        w.showImsak = true;
+        compare(w.visibleScheduleKeys.length, 6);
+        verify(w.visibleScheduleKeys.indexOf("Imsak") === 0);
+
+        w.showSunrise = true;
+        w.showSunset = true;
+        w.showMidnight = true;
+        w.showFirstthird = true;
+        w.showLastthird = true;
+        compare(w.visibleScheduleKeys.length, 11);
+        verify(w.visibleScheduleKeys.indexOf("Imsak") === 0);
+        verify(w.visibleScheduleKeys.indexOf("Lastthird") === 10);
+        compare(w.displayPrayerName("Firstthird"), "First Third");
+        compare(w.displayPrayerName("Lastthird"), "Last Third");
+        compare(w.isObligatory("Imsak"), false);
+        compare(w.isObligatory("Midnight"), false);
+        compare(w.isObligatory("Fajr"), true);
+    }
+
+    function test_visible_rows_slider_and_height() {
+        w.compactPill = false;
+        w.showJamat = false;
+        w.showSunrise = true;
+        w.showImsak = false;
+        w.showSunset = false;
+        w.showMidnight = false;
+        w.showFirstthird = false;
+        w.showLastthird = false;
+        w.maxVisibleRows = 0;
+        compare(w.shownRowCount, 6);
+        compare(w.computedHeight, 340);
+
+        // Clamp down to 3 rows -> exact shrunk height (146 + 3*29 + 2*3 + 5 = 244)
+        w.maxVisibleRows = 3;
+        compare(w.shownRowCount, 3);
+        compare(w.computedHeight, 244);
+
+        // Clamp above max (6) -> stays at 6
+        w.maxVisibleRows = 20;
+        compare(w.shownRowCount, 6);
+        compare(w.computedHeight, 340);
+
+        // Jamat mode with 1 row (146 + 24 + 30 + 7 = 207)
+        w.showJamat = true;
+        w.maxVisibleRows = 1;
+        compare(w.shownRowCount, 1);
+        compare(w.computedHeight, 207);
+
+        // Jamat mode with all 6 rows
+        w.maxVisibleRows = 0;
+        compare(w.computedHeight, 372);
+    }
+
+    function test_pill_mode_dimensions_and_labels() {
+        w.compactPill = false;
+        w.showJamat = false;
+        w.maxVisibleRows = 0;
+        w.showSunrise = true;
+        w.showImsak = false;
+        w.showSunset = false;
+        w.showMidnight = false;
+        w.showFirstthird = false;
+        w.showLastthird = false;
+        compare(w.implicitWidth, 300);
+        compare(w.implicitHeight, 340);
+
+        w.showJamat = true;
+        compare(w.implicitWidth, 396);
+        compare(w.implicitHeight, 372);
+
+        w.compactPill = true;
+        compare(w.implicitWidth, 312);
+        compare(w.implicitHeight, 56);
+
+        // Pill automatically switches between Start and Jamat per prayer when any jamat time is entered
+        w.now = new Date(Date.UTC(2026, 11, 26, 13, 0, 0)); // 18:30 IST -> next is Isha (start 19:17)
+        w.jamatTimes = { "Fajr": "", "Dhuhr": "", "Jumuah": "", "Asr": "", "Maghrib": "", "Isha": "" };
+        compare(w.nextPrayerName, "Isha");
+        compare(w.nextIsJamat, false);
+
+        w.jamatTimes = { "Fajr": "", "Dhuhr": "", "Jumuah": "", "Asr": "", "Maghrib": "", "Isha": "20:00" };
+        compare(w.nextPrayerName, "Isha");
+        compare(w.nextPrayerTime, "20:00");
+        compare(w.nextIsJamat, true);
+    }
 }

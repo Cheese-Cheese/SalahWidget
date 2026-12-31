@@ -15,6 +15,10 @@ Designed in **dual-mode**:
 | :---: | :---: |
 | ![SalahWidget Compact Card Preview](assets/preview.png) | ![SalahWidget Jamat Card Preview](assets/preview-jamat.png) |
 
+| Minimal Capsule (`pill`) |
+| :---: |
+| ![SalahWidget Minimal Pill Preview](assets/preview-pill.png) |
+
 ## Features
 - **Prayer timings via [AlAdhan Prayer Times API](https://aladhan.com/prayer-times-api):** Displays `Fajr`, `Sunrise`, `Dhuhr`, `Asr`, `Maghrib`, and `Isha` with Hijri & Gregorian dates.
 - **Privacy-friendly, location-free header:** Shows `"Prayer Times"` and the Hijri date without exposing your city on the card.
@@ -22,6 +26,11 @@ Designed in **dual-mode**:
 - **Ahle Hadeeth / South Asian defaults:** Karachi calculation method (`1`) and Shafi/Standard early Asr (`0`), customizable in both modes.
 - **Offline caching:** Persists the daily schedule at `~/.cache/quickshell/salah.json` for zero-flicker startup, date/query-aware invalidation, stale-cache fallback banner with Retry, and automatic midnight rollover refetch.
 - **Live countdown engine:** Refreshes every 30s, handles post-Isha rollover to tomorrow's `Fajr`, formats `in Xh Ym` / `in Ym` / `Now`, dims passed rows, and highlights the next prayer.
+- **Extra API timings dropdown (`Extra timings`):** Always shows the 5 obligatory prayers; expand the **`Extra timings`** dropdown in the edit menu to independently toggle **`Sunrise`** (`showSunrise`), **`Imsak`** (`showImsak`), **`Sunset`** (`showSunset`), **`Midnight`** (`showMidnight`), **`First Third`** (`showFirstthird`), and **`Last Third`** (`showLastthird`).
+- **Adjustable row count slider (`Visible rows`):** Slide from `1` up to the total number of enabled timing rows on `card` and `jamat` variants — the card resizes smoothly with scrolling when fewer rows are displayed than enabled.
+- **Jumu'ah (Friday) support:** Automatically displays **`Jumu'ah`** instead of `Dhuhr` on Fridays (in the target location's timezone) with an optional **`Jumu'ah jamat`** override.
+- **Hijri date offset (`-2` to `+2` days):** Adjusts the displayed Hijri date locally (including month/year boundaries) to match regional moon-sighting dates.
+- **Minimal `pill` variant (`312×56` / `compactPill: true`):** Single-line capsule showing explicitly whether the upcoming time is a **`Start`** or **`Jamat`** time (e.g. `Isha Start • 7:17 PM` or `Isha Jamat • 8:00 PM`). Uses the collapsible **`Jamat timings`** dropdown — entering a jamat time for any salah automatically switches the pill to `Jamat` for that prayer.
 - **Local masjid jamat times & reminders (`jamat` variant / `showJamat: true`):** Display your masjid's jamat (iqamah) times beside start times (click any jamat time inline **or** edit in Lucid's right-click menu). Supports both **12h & 24h input** (auto-detects AM/PM using the prayer and start time — e.g. `545` → `5:45 AM` for Fajr, `615` → `6:15 PM` for Maghrib, `1830` → `6:30 PM`), **auto-inserts `:`** while ignoring duplicate colons, and restricts input to digits and `:`. The hero countdown automatically switches to jamat time, with per-prayer pre-jamat reminders (`0` = off, `-1` to `-60` min before jamat) via **`−` / `+`**, `notify-send` alerts, and optional sound playback (auto-checks for `pw-play`, `paplay`, `canberra-gtk-play`, or `aplay`).
 - **Zero icon-font dependency:** The refresh button is drawn natively with `QtQuick.Shapes`.
 
@@ -62,10 +71,11 @@ This script:
 - Installs the thin `WidgetBody` adapter to `~/.config/quickshell/lucidwidgets/SalahWidget.qml`.
 - Idempotently registers `salah` in `Widgets.qml` (catalogue), `WidgetGlyph.qml` (`nightlight` icon), `WidgetMenu.qml` (widened edit menu, badge fix, and manual City/Country text inputs), and `WidgetPanel.qml` (search keywords), saving `.salah.bak` backups before the first edit.
 
-Add the widget from Lucid's **Edit Mode** picker (`Card` for compact view or `Jamat` for masjid timings + reminders), or via IPC:
+Add the widget from Lucid's **Edit Mode** picker (`Card`, `Jamat`, or `Pill`), or via IPC:
 ```bash
 qs ipc call widgets add salah card   # compact 300×340
 qs ipc call widgets add salah jamat  # masjid jamat + reminders 396×372
+qs ipc call widgets add salah pill   # minimal capsule 312×56
 ```
 
 To remove it from Lucid and restore the backed-up files:
@@ -88,6 +98,16 @@ SalahWidget {
 
     // Display & Behavior
     use12Hour: true
+    compactPill: false         // true = minimal 312×56 capsule
+    maxVisibleRows: 0          // 0 = show all enabled rows; otherwise clamp 1..max
+    showSunrise: true
+    showImsak: false
+    showSunset: false
+    showMidnight: false
+    showFirstthird: false
+    showLastthird: false
+    hijriOffset: 0             // -2..+2 days local moon-sighting offset
+    enableJumuah: true         // Label Dhuhr as Jumu'ah on Fridays
     cachePath: ""              // Empty = ~/.cache/quickshell/salah.json
 
     // Local Masjid Jamat & Pre-Jamat Reminders
@@ -114,11 +134,13 @@ SalahWidget {
 ### Lucid Mode
 Right-click the Salah card to change:
 - **Colour** (Material 3 tone swatch)
-- **Variant** (`Card` compact view or `Jamat` view with masjid timings & reminders)
+- **Variant** (`Card`, `Jamat`, or `Pill`)
 - **Auto location** (toggle off to reveal **City** and **Country** text inputs; `Tab`/`Shift+Tab` switches fields)
-- **Jamat times** (`Jamat` variant — 24h `HH:MM` inputs in the menu, or click any jamat time directly on the card)
-- **Reminder sound** (`Jamat` variant — optional sound playback with automatic player detection)
+- **Jamat timings** (collapsible dropdown on `Jamat` and `Pill` — 12h/24h smart inputs with auto-colon, `Jumu'ah jamat` override, and **Reminder sound** + Test button; entering any jamat time automatically displays it as `Jamat` on the pill)
+- **Extra timings** (collapsible dropdown on `Card` and `Jamat` — toggle `Sunrise`, `Imsak`, `Sunset`, `Midnight`, `First Third`, and `Last Third` independently)
+- **Visible rows** (slider from `1` to total enabled rows on `Card` and `Jamat` — resizes height with scrolling)
 - **Hours** (`Shell` / `12` / `24`)
+- **Hijri date offset** (`-2` to `+2` days on `Card` and `Jamat`)
 - **Calculation** (`Karachi` / `ISNA` / `MWL` / `Umm al-Qura` / `Egypt`)
 - **Asr juristic** (`Standard` / `Hanafi`)
 

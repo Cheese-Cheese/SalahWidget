@@ -9,8 +9,12 @@ WidgetBody {
     id: w
 
     defaultTone: "surface"
+    pill: w.variant === "pill"
 
+    readonly property bool isPillVariant: w.variant === "pill"
     readonly property bool isJamatVariant: w.variant === "jamat"
+    readonly property bool isJamatEnabled: w.isJamatVariant || w.isPillVariant
+    readonly property real preferredHeight: core.computedHeight
 
     readonly property string _locationHint: {
         const parts = [];
@@ -53,6 +57,73 @@ WidgetBody {
         "autoLocation": w._locationHint,
         "reminderSound": core.soundStatusText
     })
+
+    // Dynamic visibility hook consulted by WidgetMenu.qml
+    function optionVisible(opt) {
+        if (!opt || !opt.key)
+            return true;
+        const k = opt.key;
+        if (k === "city" || k === "country")
+            return w.opt("autoLocation") !== true;
+        if (k.startsWith("jamat") || k === "reminderSound")
+            return w.isJamatEnabled;
+        if (k === "reminderSoundPath")
+            return w.isJamatEnabled && w.opt("reminderSound") === true;
+        if (k === "visibleRows" || k === "showSunrise" || k === "showImsak" || k === "showSunset" || k === "showMidnight" || k === "showFirstthird" || k === "showLastthird" || k === "hijriOffset")
+            return !w.isPillVariant;
+        return true;
+    }
+
+    // Collapsible section labels & live summaries consulted by WidgetMenu.qml
+    function optionGroupLabel(groupId) {
+        if (groupId === "jamat")
+            return I18n.tr("Jamat timings");
+        if (groupId === "extras")
+            return I18n.tr("Extra timings");
+        return String(groupId || "");
+    }
+
+    function optionGroupSummary(groupId) {
+        if (groupId === "jamat") {
+            const keys = ["jamatFajr", "jamatDhuhr", "jamatJumuah", "jamatAsr", "jamatMaghrib", "jamatIsha"];
+            let count = 0;
+            for (let i = 0; i < keys.length; i++) {
+                const v = w.opt(keys[i]);
+                if (v !== undefined && String(v).trim() !== "")
+                    count += 1;
+            }
+            return count > 0 ? I18n.tr("%1 set", count) : I18n.tr("None set");
+        }
+        if (groupId === "extras") {
+            const flags = [
+                w.opt("showSunrise") !== false,
+                w.opt("showImsak") === true,
+                w.opt("showSunset") === true,
+                w.opt("showMidnight") === true,
+                w.opt("showFirstthird") === true,
+                w.opt("showLastthird") === true
+            ];
+            let count = 0;
+            for (let i = 0; i < flags.length; i++) {
+                if (flags[i])
+                    count += 1;
+            }
+            return count > 0 ? I18n.tr("%1 on", count) : I18n.tr("None");
+        }
+        return "";
+    }
+
+    // Dynamic slider bounds consulted by WidgetMenu.qml
+    function sliderBounds(key) {
+        if (key === "visibleRows") {
+            return {
+                "from": 1,
+                "to": Math.max(1, core.visibleScheduleKeys.length),
+                "step": 1
+            };
+        }
+        return null;
+    }
 
     // Optional per-option normalizer invoked by WidgetMenu before persisting text options
     function normalizeOptionValue(key, raw) {
@@ -99,11 +170,30 @@ WidgetBody {
         drawBackground: false
         persistLocalPrefs: false
 
-        // Switch between compact card and expanded Masjid Jamat layout
-        showJamat: w.isJamatVariant
+        // Switch between compact card, minimal pill, and expanded Masjid Jamat layout
+        compactPill: w.isPillVariant
+        showJamat: w.isJamatEnabled
+        maxVisibleRows: {
+            const raw = w.opt("visibleRows");
+            const n = parseInt(String(raw !== undefined ? raw : "0"), 10);
+            return isNaN(n) ? 0 : Math.max(0, n);
+        }
+        showSunrise: w.opt("showSunrise") !== false
+        showImsak: w.opt("showImsak") === true
+        showSunset: w.opt("showSunset") === true
+        showMidnight: w.opt("showMidnight") === true
+        showFirstthird: w.opt("showFirstthird") === true
+        showLastthird: w.opt("showLastthird") === true
+        hijriOffset: {
+            const off = parseInt(String(w.opt("hijriOffset") || "0"), 10);
+            return isNaN(off) ? 0 : Math.max(-2, Math.min(2, off));
+        }
+        enableJumuah: w.opt("enableJumuah") !== false
+
         jamatTimes: ({
             "Fajr": String(w.opt("jamatFajr") || ""),
             "Dhuhr": String(w.opt("jamatDhuhr") || ""),
+            "Jumuah": String(w.opt("jamatJumuah") || ""),
             "Asr": String(w.opt("jamatAsr") || ""),
             "Maghrib": String(w.opt("jamatMaghrib") || ""),
             "Isha": String(w.opt("jamatIsha") || "")
@@ -179,15 +269,21 @@ WidgetBody {
             "Dhuhr": "12:20",
             "Asr": "15:36",
             "Maghrib": "18:01",
-            "Isha": "19:17"
+            "Isha": "19:17",
+            "Imsak": "05:13",
+            "Sunset": "18:01",
+            "Midnight": "00:20",
+            "Firstthird": "22:14",
+            "Lastthird": "02:27"
         }) : null
         fallbackJamatTimes: w.preview ? ({
             "Fajr": "05:45",
             "Dhuhr": "13:00",
+            "Jumuah": "13:30",
             "Asr": "16:15",
             "Maghrib": "18:10",
             "Isha": "20:00"
         }) : null
-        fallbackHijriDate: w.preview ? "17 Rajab 1448 AH" : ""
+        fallbackHijriDate: w.preview ? "22 Rajab 1448 AH" : ""
     }
 }

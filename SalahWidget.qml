@@ -16,6 +16,16 @@ Item {
 
     // Display & Behavior
     property bool use12Hour: true
+    property bool compactPill: false        // Single-line minimal pill mode (312×56)
+    property int maxVisibleRows: 0          // 0 = show all visible rows; otherwise clamp 1..visibleScheduleKeys.length
+    property bool showSunrise: true         // Show Sunrise row (default on)
+    property bool showImsak: false          // Show Imsak (pre-Fajr)
+    property bool showSunset: false         // Show Sunset
+    property bool showMidnight: false       // Show Islamic Midnight
+    property bool showFirstthird: false     // Show First Third of night
+    property bool showLastthird: false      // Show Last Third of night
+    property int hijriOffset: 0             // Manual Hijri date offset in days (-2..+2)
+    property bool enableJumuah: true        // Display Dhuhr as Jumu'ah on Fridays (target location timezone)
     property string cachePath: ""           // Defaults to ~/.cache/quickshell/salah.json if empty
     property bool liveFetch: true           // Set false in preview tiles or secondary outputs
     property bool drawBackground: true      // Set false when embedded in an outer shell card
@@ -25,6 +35,7 @@ Item {
     property var jamatTimes: ({
         "Fajr": "",
         "Dhuhr": "",
+        "Jumuah": "",
         "Asr": "",
         "Maghrib": "",
         "Isha": ""
@@ -90,7 +101,32 @@ Item {
     readonly property string queryKey: root.modeKey + "|" + root.method + "|" + root.school + "|" + root.tune.trim()
 
     readonly property var scheduleKeys: ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"]
+    readonly property var allTimingKeys: ["Imsak", "Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Sunset", "Isha", "Midnight", "Firstthird", "Lastthird"]
     readonly property var obligatoryKeys: ["Fajr", "Dhuhr", "Asr", "Maghrib", "Isha"]
+    readonly property var hijriMonths: [
+        "Muharram", "Safar", "Rabi' al-Awwal", "Rabi' al-Thani",
+        "Jumada al-Ula", "Jumada al-Akhirah", "Rajab", "Sha'ban",
+        "Ramadan", "Shawwal", "Dhu al-Qi'dah", "Dhu al-Hijjah"
+    ]
+    readonly property var visibleScheduleKeys: {
+        const list = [];
+        if (root.showImsak)
+            list.push("Imsak");
+        list.push("Fajr");
+        if (root.showSunrise)
+            list.push("Sunrise");
+        list.push("Dhuhr", "Asr", "Maghrib");
+        if (root.showSunset)
+            list.push("Sunset");
+        list.push("Isha");
+        if (root.showMidnight)
+            list.push("Midnight");
+        if (root.showFirstthird)
+            list.push("Firstthird");
+        if (root.showLastthird)
+            list.push("Lastthird");
+        return list;
+    }
 
     // Common IANA timezone -> approximate [city, country] fallback (used ONLY if IP detection fails offline)
     readonly property var timezoneMap: ({
@@ -166,6 +202,7 @@ Item {
     property string locationSource: ""      // "manual" | "ip" | "timezone"
     property var timings: null
     property string hijriDate: ""
+    property var hijriRaw: null             // { day, month, monthEn, year } for local Hijri offset adjustment
     property string gregorianDate: ""
     property bool fetching: false
     property bool cacheLoaded: false
@@ -199,6 +236,13 @@ Item {
     readonly property bool cacheMatchesToday: root.hasTimings && root.locationTimezone !== "" && root.cachedDateKey === root.todayKey && root.cachedQueryKey === root.queryKey
     readonly property bool showingStale: root.liveFetch && root.hasTimings && !root.cacheMatchesToday && root.errorText !== ""
 
+    readonly property bool isFriday: root.isFridayInZone(root.now, root.locationOffsetMin, root.hasLocationOffset)
+    readonly property string displayedHijriDate: {
+        if (root.hijriRaw && typeof root.hijriRaw.day === "number")
+            return root.adjustHijriDate(root.hijriRaw, root.hijriOffset);
+        return root.hijriDate;
+    }
+
     // Next-prayer calculation derived from current minute-of-day in the target location's timezone
     readonly property var nextInfo: root.computeNextPrayer(
         root.timings,
@@ -206,17 +250,81 @@ Item {
         root.locationOffsetMin,
         root.hasLocationOffset,
         root.jamatTimes,
-        root.showJamat
+        root.showJamat,
+        root.isFriday && root.enableJumuah
     )
     readonly property string nextPrayerName: root.nextInfo.name
+    readonly property string nextPrayerDisplayName: root.displayPrayerName(root.nextPrayerName)
     readonly property string nextPrayerTime: root.nextInfo.time
     readonly property bool nextIsJamat: root.nextInfo.isJamat === true
     readonly property int nextPrayerDiff: root.nextInfo.diff
     readonly property bool nextIsTomorrow: root.nextInfo.tomorrow
     readonly property string countdownText: root.formatCountdown(root.nextPrayerDiff)
 
-    implicitWidth: root.showJamat ? 396 : 300
-    implicitHeight: root.showJamat ? 372 : 340
+    readonly property int shownRowCount: root.maxVisibleRows > 0
+        ? Math.min(root.visibleScheduleKeys.length, Math.max(1, root.maxVisibleRows))
+        : root.visibleScheduleKeys.length
+    readonly property real rowHeight: root.showJamat ? (root.showingStale ? 25 : 30) : (root.showingStale ? 24 : 29)
+    readonly property real scheduleHeight: root.shownRowCount > 0
+        ? root.shownRowCount * root.rowHeight + (root.shownRowCount - 1) * 3
+        : 0
+    readonly property real computedHeight: root.compactPill
+        ? 56
+        : (146 + (root.showingStale ? 32 : 0) + (root.showJamat ? 24 : 0) + root.scheduleHeight + (root.showJamat ? 7 : 5))
+
+    implicitWidth: root.compactPill ? 312 : (root.showJamat ? 396 : 300)
+    implicitHeight: root.computedHeight
+
+    function isObligatory(key) {
+        return root.obligatoryKeys.indexOf(key) >= 0;
+    }
+
+    function isFridayInZone(d, offsetMin, hasOffset) {
+        if (hasOffset) {
+            const s = new Date(d.getTime() + offsetMin * 60000);
+            return s.getUTCDay() === 5;
+        }
+        return d.getDay() === 5;
+    }
+
+    function displayPrayerName(key) {
+        if (key === "Dhuhr" && root.enableJumuah && root.isFriday)
+            return "Jumu'ah";
+        if (key === "Firstthird")
+            return "First Third";
+        if (key === "Lastthird")
+            return "Last Third";
+        return key;
+    }
+
+    function adjustHijriDate(rawObj, offsetDays) {
+        if (!rawObj || typeof rawObj.day !== "number" || typeof rawObj.month !== "number" || typeof rawObj.year !== "number")
+            return "";
+        const off = Math.max(-2, Math.min(2, Math.round(Number(offsetDays) || 0)));
+        let day = rawObj.day + off;
+        let month = rawObj.month; // 1..12
+        let year = rawObj.year;
+        const monthLen = (m) => (m % 2 === 1 ? 30 : 29);
+
+        while (day > monthLen(month)) {
+            day -= monthLen(month);
+            month += 1;
+            if (month > 12) {
+                month = 1;
+                year += 1;
+            }
+        }
+        while (day < 1) {
+            month -= 1;
+            if (month < 1) {
+                month = 12;
+                year -= 1;
+            }
+            day += monthLen(month);
+        }
+        const mName = (off === 0 && rawObj.monthEn) ? rawObj.monthEn : (root.hijriMonths[month - 1] || rawObj.monthEn || "");
+        return day + " " + mName + " " + year + " AH";
+    }
 
     function localDateKey(d, offsetMin, hasOffset) {
         if (hasOffset) {
@@ -370,7 +478,8 @@ Item {
         const pmHour = h === 12 ? 12 : h + 12;
         if (prayer === "Fajr")
             return amHour;
-        const startStr = root.timings && root.timings[prayer] ? root.timings[prayer] : "";
+        const lookupKey = prayer === "Jumuah" ? "Dhuhr" : prayer;
+        const startStr = root.timings && root.timings[lookupKey] ? root.timings[lookupKey] : "";
         const startMin = root.toMinutes(startStr);
         if (startMin >= 0) {
             const amTotal = amHour * 60 + min;
@@ -414,9 +523,16 @@ Item {
     }
 
     function getJamatTime(prayer) {
-        if (prayer === "Sunrise")
+        if (!root.isObligatory(prayer))
             return "";
         const map = root.jamatTimes;
+        // On Fridays, prefer the dedicated Jumu'ah jamat override when configured for Dhuhr
+        if (prayer === "Dhuhr" && root.enableJumuah && root.isFriday) {
+            if (map && map.Jumuah !== undefined && String(map.Jumuah).trim() !== "")
+                return root.normalizeJamatTime(map.Jumuah, "Jumuah");
+            if (!root.liveFetch && root.fallbackJamatTimes && root.fallbackJamatTimes.Jumuah)
+                return root.normalizeJamatTime(root.fallbackJamatTimes.Jumuah, "Jumuah");
+        }
         if (map && map[prayer] !== undefined && String(map[prayer]).trim() !== "")
             return root.normalizeJamatTime(map[prayer], prayer);
         if (!root.liveFetch && root.fallbackJamatTimes && root.fallbackJamatTimes[prayer])
@@ -425,7 +541,7 @@ Item {
     }
 
     function getReminderOffset(prayer) {
-        if (prayer === "Sunrise" || !root.reminderOffsets)
+        if (!root.isObligatory(prayer) || !root.reminderOffsets)
             return 0;
         const v = parseInt(root.reminderOffsets[prayer], 10);
         if (isNaN(v))
@@ -434,20 +550,23 @@ Item {
     }
 
     function setJamatTime(prayer, rawText) {
-        if (prayer === "Sunrise")
+        if (!root.isObligatory(prayer) && prayer !== "Jumuah")
             return;
-        const norm = root.normalizeJamatTime(rawText, prayer);
+        const targetKey = (prayer === "Dhuhr" && root.enableJumuah && root.isFriday && root.jamatTimes && String(root.jamatTimes.Jumuah || "").trim() !== "")
+            ? "Jumuah"
+            : prayer;
+        const norm = root.normalizeJamatTime(rawText, targetKey);
         const nextMap = Object.assign({}, root.jamatTimes || {});
-        if (String(nextMap[prayer] || "") === norm)
+        if (String(nextMap[targetKey] || "") === norm)
             return;
-        nextMap[prayer] = norm;
+        nextMap[targetKey] = norm;
         root.jamatTimes = nextMap;
-        root.jamatTimeChanged(prayer, norm);
+        root.jamatTimeChanged(targetKey, norm);
         root.savePrefs();
     }
 
     function adjustReminder(prayer, delta) {
-        if (prayer === "Sunrise")
+        if (!root.isObligatory(prayer))
             return;
         const current = root.getReminderOffset(prayer);
         const next = Math.max(-60, Math.min(0, current + delta));
@@ -463,7 +582,7 @@ Item {
     }
 
     function beginInlineEdit(prayer) {
-        if (prayer === "Sunrise" || !root.showJamat)
+        if (!root.isObligatory(prayer) || !root.showJamat)
             return;
         root.editingPrayer = prayer;
         root.editStarted();
@@ -589,11 +708,12 @@ Item {
                 root._firedReminders = updated;
                 if (root.hasNotifySend) {
                     const minsBefore = Math.abs(offset);
+                    const label = root.displayPrayerName(name);
                     notifyProc.command = [
                         "notify-send",
                         "-a", "SalahWidget",
                         "-u", "normal",
-                        name + " Jamat in " + minsBefore + " min",
+                        label + " Jamat in " + minsBefore + " min",
                         "Jamat at " + root.formatDisplayTime(jamat)
                     ];
                     notifyProc.running = false;
@@ -604,7 +724,7 @@ Item {
         }
     }
 
-    function computeNextPrayer(t, currentDate, offsetMin, hasOffset, jamatMap, showJamatFlag) {
+    function computeNextPrayer(t, currentDate, offsetMin, hasOffset, jamatMap, showJamatFlag, isFridayFlag) {
         if (!t || !t.Fajr || !t.Dhuhr || !t.Asr || !t.Maghrib || !t.Isha) {
             return {
                 "name": "",
@@ -617,10 +737,20 @@ Item {
         const nowMin = root.nowMinutesInZone(currentDate, offsetMin, hasOffset);
         for (let i = 0; i < root.obligatoryKeys.length; i++) {
             const name = root.obligatoryKeys[i];
-            const rawJamat = showJamatFlag && jamatMap ? root.normalizeJamatTime(jamatMap[name], name) : "";
-            const fallbackJamat = showJamatFlag && !root.liveFetch && root.fallbackJamatTimes
-                ? root.normalizeJamatTime(root.fallbackJamatTimes[name], name)
-                : "";
+            let rawJamat = "";
+            if (showJamatFlag && jamatMap) {
+                if (name === "Dhuhr" && isFridayFlag && String(jamatMap.Jumuah || "").trim() !== "")
+                    rawJamat = root.normalizeJamatTime(jamatMap.Jumuah, "Jumuah");
+                else
+                    rawJamat = root.normalizeJamatTime(jamatMap[name], name);
+            }
+            let fallbackJamat = "";
+            if (showJamatFlag && !root.liveFetch && root.fallbackJamatTimes) {
+                if (name === "Dhuhr" && isFridayFlag && root.fallbackJamatTimes.Jumuah)
+                    fallbackJamat = root.normalizeJamatTime(root.fallbackJamatTimes.Jumuah, "Jumuah");
+                else if (root.fallbackJamatTimes[name])
+                    fallbackJamat = root.normalizeJamatTime(root.fallbackJamatTimes[name], name);
+            }
             const jamatStr = rawJamat !== "" ? rawJamat : fallbackJamat;
             const jamatMin = root.toMinutes(jamatStr);
             const startMin = root.toMinutes(t[name]);
@@ -730,6 +860,22 @@ Item {
         return parts.join(" ");
     }
 
+    function parseHijriRaw(hijri) {
+        if (!hijri)
+            return null;
+        const d = parseInt(hijri.day, 10);
+        const m = hijri.month ? parseInt(hijri.month.number, 10) : NaN;
+        const y = parseInt(hijri.year, 10);
+        if (isNaN(d) || isNaN(m) || isNaN(y) || m < 1 || m > 12)
+            return null;
+        return {
+            "day": d,
+            "month": m,
+            "monthEn": (hijri.month && hijri.month.en) ? hijri.month.en : (root.hijriMonths[m - 1] || ""),
+            "year": y
+        };
+    }
+
     function formatGregorian(greg) {
         if (!greg)
             return "";
@@ -758,10 +904,19 @@ Item {
                     return false;
                 cleaned[k] = v;
             }
+            for (let i = 0; i < root.allTimingKeys.length; i++) {
+                const k = root.allTimingKeys[i];
+                if (cleaned[k] !== undefined)
+                    continue;
+                const v = root.stripTimeSuffix(parsed.timings[k]);
+                if (v !== "")
+                    cleaned[k] = v;
+            }
             root.timings = cleaned;
             root.cachedDateKey = typeof parsed.dateKey === "string" ? parsed.dateKey : "";
             root.cachedQueryKey = typeof parsed.queryKey === "string" ? parsed.queryKey : "";
             root.hijriDate = typeof parsed.hijriDate === "string" ? parsed.hijriDate : "";
+            root.hijriRaw = (parsed.hijriRaw && typeof parsed.hijriRaw.day === "number") ? parsed.hijriRaw : null;
             root.gregorianDate = typeof parsed.gregorianDate === "string" ? parsed.gregorianDate : "";
             root.detectedCity = typeof parsed.detectedCity === "string" ? parsed.detectedCity : "";
             root.detectedCountry = typeof parsed.detectedCountry === "string" ? parsed.detectedCountry : "";
@@ -782,7 +937,7 @@ Item {
         }
     }
 
-    function saveCache(dateKey, queryKey, timingsObj, hijriStr, gregStr, detCity, detCountry, locTz, locOff, hasOff, locSrc) {
+    function saveCache(dateKey, queryKey, timingsObj, hijriStr, hijriRawObj, gregStr, detCity, detCountry, locTz, locOff, hasOff, locSrc) {
         if (!root.liveFetch)
             return;
         const obj = {
@@ -796,6 +951,8 @@ Item {
             "locationTimezone": locTz,
             "locationSource": locSrc
         };
+        if (hijriRawObj)
+            obj.hijriRaw = hijriRawObj;
         if (hasOff)
             obj.locationOffsetMin = locOff;
         const payload = JSON.stringify(obj, null, 2);
@@ -921,7 +1078,14 @@ Item {
                 }
                 parsed[key] = stripped;
             }
+            for (let i = 0; i < root.allTimingKeys.length; i++) {
+                const key = root.allTimingKeys[i];
+                const stripped = root.stripTimeSuffix(rawTimings[key]);
+                if (stripped !== "")
+                    parsed[key] = stripped;
+            }
             const hijri = json.data.date ? root.formatHijri(json.data.date.hijri) : "";
+            const hijriObj = json.data.date ? root.parseHijriRaw(json.data.date.hijri) : null;
             const greg = json.data.date ? root.formatGregorian(json.data.date.gregorian) : "";
             const locTz = (json.data.meta && typeof json.data.meta.timezone === "string") ? json.data.meta.timezone : "";
             root.timings = parsed;
@@ -930,6 +1094,7 @@ Item {
             root.cachedDateKey = root.todayKey;
             root.cachedQueryKey = reqQueryKey;
             root.hijriDate = hijri;
+            root.hijriRaw = hijriObj;
             root.gregorianDate = greg;
             root.detectedCity = reqCity;
             root.detectedCountry = reqCountry;
@@ -937,7 +1102,7 @@ Item {
             root.errorText = "";
             if (locTz !== "")
                 root.refreshZoneOffset(locTz);
-            root.saveCache(root.todayKey, reqQueryKey, parsed, hijri, greg, reqCity, reqCountry, locTz, root.locationOffsetMin, root.hasLocationOffset, reqSource);
+            root.saveCache(root.todayKey, reqQueryKey, parsed, hijri, hijriObj, greg, reqCity, reqCountry, locTz, root.locationOffsetMin, root.hasLocationOffset, reqSource);
         } catch (e) {
             root.errorText = "Could not parse prayer times.";
         }
@@ -1134,7 +1299,7 @@ Item {
                 root.todayKey = dKey;
                 if (root.hasTimings) {
                     root.cachedDateKey = dKey;
-                    root.saveCache(dKey, root.cachedQueryKey, root.timings, root.hijriDate, root.gregorianDate, root.detectedCity, root.detectedCountry, root.locationTimezone, off, true, root.locationSource);
+                    root.saveCache(dKey, root.cachedQueryKey, root.timings, root.hijriDate, root.hijriRaw, root.gregorianDate, root.detectedCity, root.detectedCountry, root.locationTimezone, off, true, root.locationSource);
                 }
                 if (changed && root._initialized && root.liveFetch)
                     root.startFetch(false);
@@ -1210,15 +1375,75 @@ Item {
         id: card
 
         anchors.fill: parent
-        radius: root.cornerRadius
+        radius: root.compactPill ? height / 2 : root.cornerRadius
         color: root.drawBackground ? root.surfaceColor : "transparent"
         border.width: root.drawBackground ? 1 : 0
         border.color: root.borderColor
         clip: true
 
+        // Minimal single-line Pill layout (312×56)
+        Item {
+            id: pillLayout
+
+            visible: root.compactPill
+            anchors.fill: parent
+            anchors.leftMargin: 16
+            anchors.rightMargin: 12
+
+            Rectangle {
+                id: pillDot
+
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: 8
+                height: 8
+                radius: 4
+                color: root.primaryColor
+            }
+
+            Text {
+                anchors.left: pillDot.right
+                anchors.leftMargin: 10
+                anchors.right: pillBadge.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: parent.verticalCenter
+                text: root.hasTimings
+                    ? (root.nextPrayerDisplayName + (root.nextIsJamat ? " Jamat" : " Start") + " • " + root.formatDisplayTime(root.nextPrayerTime))
+                    : (root.fetching ? "Updating times..." : "Prayer Times")
+                color: root.textColor
+                font.family: root.fontFamily
+                font.pixelSize: 13
+                font.weight: Font.Bold
+                elide: Text.ElideRight
+            }
+
+            Rectangle {
+                id: pillBadge
+
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                height: 26
+                width: Math.max(52, pillCountdown.implicitWidth + 18)
+                radius: 13
+                color: root.hasTimings ? root.primaryColor : root.withAlpha(root.primaryColor, 0.25)
+
+                Text {
+                    id: pillCountdown
+
+                    anchors.centerIn: parent
+                    text: root.hasTimings ? root.countdownText : (root.fetching ? "…" : "--")
+                    color: root.hasTimings ? root.fgPrimaryColor : root.textColor
+                    font.family: root.fontFamily
+                    font.pixelSize: 11
+                    font.weight: Font.Bold
+                }
+            }
+        }
+
         Column {
             id: layout
 
+            visible: !root.compactPill
             anchors.fill: parent
             anchors.margins: 14
             spacing: 10
@@ -1247,8 +1472,8 @@ Item {
 
                     Text {
                         width: parent.width
-                        text: root.hijriDate !== ""
-                            ? root.hijriDate
+                        text: root.displayedHijriDate !== ""
+                            ? root.displayedHijriDate
                             : (root.gregorianDate !== "" ? root.gregorianDate : (root.fetching ? "Updating times..." : "Daily Schedule"))
                         color: root.subtextColor
                         font.family: root.fontFamily
@@ -1366,7 +1591,7 @@ Item {
 
                         Text {
                             width: parent.width
-                            text: root.nextPrayerName + " • " + root.formatDisplayTime(root.nextPrayerTime)
+                            text: root.nextPrayerDisplayName + " • " + root.formatDisplayTime(root.nextPrayerTime)
                             color: root.textColor
                             font.family: root.fontFamily
                             font.pixelSize: 16
@@ -1610,317 +1835,326 @@ Item {
                 }
             }
 
-            // 3. Daily Schedule List (6 Rows)
-            Column {
-                id: scheduleList
+            // 3. Daily Schedule List (scrollable when shownRowCount < visibleScheduleKeys.length)
+            Flickable {
+                id: scheduleScroll
 
                 width: parent.width
-                spacing: 3
+                height: Math.min(root.scheduleHeight, Math.max(root.rowHeight, layout.height - y))
+                contentWidth: width
+                contentHeight: scheduleList.implicitHeight
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                interactive: contentHeight > height
 
-                Repeater {
-                    model: root.scheduleKeys
+                Column {
+                    id: scheduleList
 
-                    Rectangle {
-                        id: row
+                    width: scheduleScroll.width
+                    spacing: 3
 
-                        required property string modelData
-                        required property int index
+                    Repeater {
+                        model: root.visibleScheduleKeys
 
-                        readonly property bool isSunrise: row.modelData === "Sunrise"
-                        readonly property string jamatRaw: root.getJamatTime(row.modelData)
-                        readonly property bool hasJamat: row.jamatRaw !== ""
-                        readonly property int remOffset: root.getReminderOffset(row.modelData)
-                        readonly property bool isEditingRow: root.showJamat && !row.isSunrise && root.editingPrayer === row.modelData
-                        readonly property bool isNext: root.hasTimings
-                            && !row.isSunrise
-                            && !root.nextIsTomorrow
-                            && root.nextPrayerName === row.modelData
-                        readonly property bool isNextTomorrowRow: root.hasTimings
-                            && root.nextIsTomorrow
-                            && row.modelData === "Fajr"
-                        readonly property bool highlighted: row.isNext || row.isNextTomorrowRow
-                        readonly property bool passed: root.hasTimings && !row.highlighted && root.isPassed(row.modelData)
-
-                        width: scheduleList.width
-                        height: root.showJamat ? (root.showingStale ? 25 : 30) : (root.showingStale ? 24 : 29)
-                        radius: 9
-                        color: row.highlighted
-                            ? root.withAlpha(root.primaryColor, 0.14)
-                            : "transparent"
-                        border.width: row.highlighted ? 1 : 0
-                        border.color: row.highlighted
-                            ? root.withAlpha(root.primaryColor, 0.42)
-                            : "transparent"
-                        opacity: root.hasTimings
-                            ? ((row.passed && !row.isEditingRow) ? 0.48 : (row.isSunrise && !row.highlighted ? 0.72 : 1.0))
-                            : (root.fetching ? root._skeletonAlpha : 0.45)
-
-                        // Left indicator dot
                         Rectangle {
-                            id: indicator
+                            id: row
 
-                            anchors.left: parent.left
-                            anchors.leftMargin: 10
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: row.highlighted ? 7 : 5
-                            height: width
-                            radius: width / 2
+                            required property string modelData
+                            required property int index
+
+                            readonly property bool isOptional: !root.isObligatory(row.modelData)
+                            readonly property string jamatRaw: root.getJamatTime(row.modelData)
+                            readonly property bool hasJamat: row.jamatRaw !== ""
+                            readonly property int remOffset: root.getReminderOffset(row.modelData)
+                            readonly property bool isEditingRow: root.showJamat && !row.isOptional && root.editingPrayer === row.modelData
+                            readonly property bool isNext: root.hasTimings
+                                && !row.isOptional
+                                && !root.nextIsTomorrow
+                                && root.nextPrayerName === row.modelData
+                            readonly property bool isNextTomorrowRow: root.hasTimings
+                                && root.nextIsTomorrow
+                                && row.modelData === "Fajr"
+                            readonly property bool highlighted: row.isNext || row.isNextTomorrowRow
+                            readonly property bool passed: root.hasTimings && !row.highlighted && root.isPassed(row.modelData)
+
+                            width: scheduleList.width
+                            height: root.rowHeight
+                            radius: 9
                             color: row.highlighted
-                                ? root.primaryColor
-                                : (row.isSunrise ? "transparent" : root.withAlpha(root.subtextColor, 0.55))
-                            border.width: row.isSunrise && !row.highlighted ? 1 : 0
-                            border.color: root.withAlpha(root.subtextColor, 0.6)
-                        }
+                                ? root.withAlpha(root.primaryColor, 0.14)
+                                : "transparent"
+                            border.width: row.highlighted ? 1 : 0
+                            border.color: row.highlighted
+                                ? root.withAlpha(root.primaryColor, 0.42)
+                                : "transparent"
+                            opacity: root.hasTimings
+                                ? ((row.passed && !row.isEditingRow) ? 0.48 : (row.isOptional && !row.highlighted ? 0.72 : 1.0))
+                                : (root.fetching ? root._skeletonAlpha : 0.45)
 
-                        // Prayer name
-                        Text {
-                            anchors.left: indicator.right
-                            anchors.leftMargin: 9
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: row.modelData
-                            color: row.highlighted
-                                ? root.primaryColor
-                                : (row.isSunrise ? root.subtextColor : root.textColor)
-                            font.family: root.fontFamily
-                            font.pixelSize: row.isSunrise ? 12 : 13
-                            font.italic: row.isSunrise
-                            font.weight: row.highlighted ? Font.Bold : Font.Medium
-                        }
+                            // Left indicator dot
+                            Rectangle {
+                                id: indicator
 
-                        // Compact mode: single Start time on the right
-                        Text {
-                            visible: !root.showJamat && root.hasTimings
-                            anchors.right: parent.right
-                            anchors.rightMargin: 10
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: root.hasTimings ? root.formatDisplayTime(root.timings[row.modelData]) : "--:--"
-                            color: row.highlighted ? root.textColor : root.subtextColor
-                            font.family: root.fontFamily
-                            font.pixelSize: row.isSunrise ? 12 : 13
-                            font.weight: row.highlighted ? Font.Bold : Font.Normal
-                        }
-
-                        // Jamat mode: Start | Jamat (inline editable) | Reminder (- / val / +)
-                        Row {
-                            visible: root.showJamat && root.hasTimings
-                            anchors.right: parent.right
-                            anchors.rightMargin: 10
-                            anchors.verticalCenter: parent.verticalCenter
-                            spacing: 10
-
-                            // Start time
-                            Text {
-                                width: 66
+                                anchors.left: parent.left
+                                anchors.leftMargin: 10
                                 anchors.verticalCenter: parent.verticalCenter
-                                horizontalAlignment: Text.AlignRight
+                                width: row.highlighted ? 7 : 5
+                                height: width
+                                radius: width / 2
+                                color: row.highlighted
+                                    ? root.primaryColor
+                                    : (row.isOptional ? "transparent" : root.withAlpha(root.subtextColor, 0.55))
+                                border.width: row.isOptional && !row.highlighted ? 1 : 0
+                                border.color: root.withAlpha(root.subtextColor, 0.6)
+                            }
+
+                            // Prayer name (displays Jumu'ah on Fridays)
+                            Text {
+                                anchors.left: indicator.right
+                                anchors.leftMargin: 9
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: root.displayPrayerName(row.modelData)
+                                color: row.highlighted
+                                    ? root.primaryColor
+                                    : (row.isOptional ? root.subtextColor : root.textColor)
+                                font.family: root.fontFamily
+                                font.pixelSize: row.isOptional ? 12 : 13
+                                font.italic: row.isOptional
+                                font.weight: row.highlighted ? Font.Bold : Font.Medium
+                            }
+
+                            // Compact mode: single Start time on the right
+                            Text {
+                                visible: !root.showJamat && root.hasTimings
+                                anchors.right: parent.right
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
                                 text: root.hasTimings ? root.formatDisplayTime(root.timings[row.modelData]) : "--:--"
                                 color: row.highlighted ? root.textColor : root.subtextColor
                                 font.family: root.fontFamily
-                                font.pixelSize: row.isSunrise ? 12 : 12
-                                font.weight: row.highlighted && !row.hasJamat ? Font.Bold : Font.Normal
+                                font.pixelSize: row.isOptional ? 12 : 13
+                                font.weight: row.highlighted ? Font.Bold : Font.Normal
                             }
 
-                            // Jamat time (click to edit inline as 24h HH:MM)
-                            Item {
-                                width: 72
-                                height: 22
+                            // Jamat mode: Start | Jamat (inline editable) | Reminder (- / val / +)
+                            Row {
+                                visible: root.showJamat && root.hasTimings
+                                anchors.right: parent.right
+                                anchors.rightMargin: 10
                                 anchors.verticalCenter: parent.verticalCenter
+                                spacing: 10
 
-                                Rectangle {
-                                    visible: !row.isSunrise
-                                    anchors.fill: parent
-                                    radius: 6
-                                    color: row.isEditingRow
-                                        ? root.surfaceContainerColor
-                                        : (jamatMouse.containsMouse ? root.withAlpha(root.primaryColor, 0.14) : "transparent")
-                                    border.width: row.isEditingRow || jamatMouse.containsMouse ? 1 : 0
-                                    border.color: row.isEditingRow
-                                        ? root.primaryColor
-                                        : root.withAlpha(root.primaryColor, 0.35)
-
-                                    Text {
-                                        visible: !row.isEditingRow
-                                        anchors.centerIn: parent
-                                        text: row.hasJamat ? root.formatDisplayTime(row.jamatRaw) : "—"
-                                        color: row.hasJamat
-                                            ? (row.highlighted ? root.textColor : root.textColor)
-                                            : root.withAlpha(root.subtextColor, 0.6)
-                                        font.family: root.fontFamily
-                                        font.pixelSize: 12
-                                        font.weight: row.highlighted && row.hasJamat ? Font.Bold : Font.Medium
-                                    }
-
-                                    TextInput {
-                                        id: jamatInput
-
-                                        property bool _formatting: false
-                                        property string _prevText: ""
-
-                                        visible: row.isEditingRow
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 4
-                                        anchors.rightMargin: 4
-                                        verticalAlignment: TextInput.AlignVCenter
-                                        horizontalAlignment: TextInput.AlignHCenter
-                                        color: root.textColor
-                                        selectionColor: root.withAlpha(root.primaryColor, 0.35)
-                                        selectedTextColor: root.textColor
-                                        font.family: root.fontFamily
-                                        font.pixelSize: 11
-                                        inputMethodHints: Qt.ImhDigitsOnly
-                                        validator: RegularExpressionValidator {
-                                            regularExpression: /^[0-9:]{0,5}$/
-                                        }
-                                        maximumLength: 5
-                                        clip: true
-                                        onVisibleChanged: {
-                                            if (visible) {
-                                                const initText = root.formatEditableTime(row.jamatRaw);
-                                                jamatInput._formatting = true;
-                                                jamatInput.text = initText;
-                                                jamatInput._prevText = initText;
-                                                jamatInput._formatting = false;
-                                                jamatInput.forceActiveFocus();
-                                                jamatInput.selectAll();
-                                            }
-                                        }
-                                        onTextEdited: {
-                                            if (jamatInput._formatting)
-                                                return;
-                                            const fmt = root.formatTimeInput(jamatInput.text, jamatInput._prevText, root.use12Hour);
-                                            if (fmt !== jamatInput.text) {
-                                                jamatInput._formatting = true;
-                                                jamatInput.text = fmt;
-                                                jamatInput.cursorPosition = fmt.length;
-                                                jamatInput._formatting = false;
-                                            }
-                                            jamatInput._prevText = jamatInput.text;
-                                        }
-                                        Keys.onReturnPressed: root.finishInlineEdit(row.modelData, jamatInput.text, true)
-                                        Keys.onEnterPressed: root.finishInlineEdit(row.modelData, jamatInput.text, true)
-                                        Keys.onEscapePressed: root.finishInlineEdit(row.modelData, jamatInput.text, false)
-                                        onEditingFinished: {
-                                            if (row.isEditingRow)
-                                                root.finishInlineEdit(row.modelData, jamatInput.text, true);
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        id: jamatMouse
-
-                                        anchors.fill: parent
-                                        visible: !row.isEditingRow
-                                        hoverEnabled: true
-                                        cursorShape: Qt.PointingHandCursor
-                                        enabled: root.liveFetch
-                                        onClicked: root.beginInlineEdit(row.modelData)
-                                    }
+                                // Start time
+                                Text {
+                                    width: 66
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    horizontalAlignment: Text.AlignRight
+                                    text: root.hasTimings ? root.formatDisplayTime(root.timings[row.modelData]) : "--:--"
+                                    color: row.highlighted ? root.textColor : root.subtextColor
+                                    font.family: root.fontFamily
+                                    font.pixelSize: 12
+                                    font.weight: row.highlighted && !row.hasJamat ? Font.Bold : Font.Normal
                                 }
-                            }
 
-                            // Reminder stepper (- / offset / +), values clamped to [-60, 0]
-                            Item {
-                                width: 78
-                                height: 22
-                                anchors.verticalCenter: parent.verticalCenter
+                                // Jamat time (click to edit inline)
+                                Item {
+                                    width: 72
+                                    height: 22
+                                    anchors.verticalCenter: parent.verticalCenter
 
-                                Rectangle {
-                                    visible: !row.isSunrise
-                                    anchors.fill: parent
-                                    radius: 6
-                                    color: row.remOffset < 0
-                                        ? root.withAlpha(root.primaryColor, 0.14)
-                                        : root.withAlpha(root.surfaceContainerColor, 0.85)
-                                    border.width: 1
-                                    border.color: row.remOffset < 0
-                                        ? root.withAlpha(root.primaryColor, 0.38)
-                                        : root.withAlpha(root.borderColor, 0.65)
-                                    opacity: row.hasJamat ? 1.0 : 0.4
-
-                                    // "-" decreases reminder by 1 min (0 -> -1 -> -2 ...)
                                     Rectangle {
-                                        anchors.left: parent.left
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 21
-                                        height: parent.height
+                                        visible: !row.isOptional
+                                        anchors.fill: parent
                                         radius: 6
-                                        color: minusMouse.containsMouse && minusMouse.enabled
-                                            ? root.withAlpha(root.primaryColor, 0.22)
-                                            : "transparent"
+                                        color: row.isEditingRow
+                                            ? root.surfaceContainerColor
+                                            : (jamatMouse.containsMouse ? root.withAlpha(root.primaryColor, 0.14) : "transparent")
+                                        border.width: row.isEditingRow || jamatMouse.containsMouse ? 1 : 0
+                                        border.color: row.isEditingRow
+                                            ? root.primaryColor
+                                            : root.withAlpha(root.primaryColor, 0.35)
 
                                         Text {
+                                            visible: !row.isEditingRow
                                             anchors.centerIn: parent
-                                            text: "−"
-                                            color: minusMouse.enabled ? root.textColor : root.withAlpha(root.subtextColor, 0.4)
-                                            font.family: root.fontFamily
-                                            font.pixelSize: 13
-                                            font.weight: Font.Bold
-                                        }
-
-                                        MouseArea {
-                                            id: minusMouse
-
-                                            anchors.fill: parent
-                                            hoverEnabled: true
-                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                            enabled: root.liveFetch && row.hasJamat && row.remOffset > -60
-                                            onClicked: root.adjustReminder(row.modelData, -1)
-                                        }
-                                    }
-
-                                    // Offset display ("0" = off, "-10m" = 10 min before jamat)
-                                    Text {
-                                        anchors.centerIn: parent
-                                        text: row.remOffset === 0 ? "0" : (row.remOffset + "m")
-                                        color: row.remOffset < 0 ? root.primaryColor : root.subtextColor
-                                        font.family: root.fontFamily
-                                        font.pixelSize: 10
-                                        font.weight: row.remOffset < 0 ? Font.Bold : Font.Medium
-                                    }
-
-                                    // "+" increases reminder by 1 min (-10 -> -9 -> ... -> 0)
-                                    Rectangle {
-                                        anchors.right: parent.right
-                                        anchors.verticalCenter: parent.verticalCenter
-                                        width: 21
-                                        height: parent.height
-                                        radius: 6
-                                        color: plusMouse.containsMouse && plusMouse.enabled
-                                            ? root.withAlpha(root.primaryColor, 0.22)
-                                            : "transparent"
-
-                                        Text {
-                                            anchors.centerIn: parent
-                                            text: "+"
-                                            color: plusMouse.enabled ? root.textColor : root.withAlpha(root.subtextColor, 0.4)
+                                            text: row.hasJamat ? root.formatDisplayTime(row.jamatRaw) : "—"
+                                            color: row.hasJamat
+                                                ? root.textColor
+                                                : root.withAlpha(root.subtextColor, 0.6)
                                             font.family: root.fontFamily
                                             font.pixelSize: 12
-                                            font.weight: Font.Bold
+                                            font.weight: row.highlighted && row.hasJamat ? Font.Bold : Font.Medium
+                                        }
+
+                                        TextInput {
+                                            id: jamatInput
+
+                                            property bool _formatting: false
+                                            property string _prevText: ""
+
+                                            visible: row.isEditingRow
+                                            anchors.fill: parent
+                                            anchors.leftMargin: 4
+                                            anchors.rightMargin: 4
+                                            verticalAlignment: TextInput.AlignVCenter
+                                            horizontalAlignment: TextInput.AlignHCenter
+                                            color: root.textColor
+                                            selectionColor: root.withAlpha(root.primaryColor, 0.35)
+                                            selectedTextColor: root.textColor
+                                            font.family: root.fontFamily
+                                            font.pixelSize: 11
+                                            inputMethodHints: Qt.ImhDigitsOnly
+                                            validator: RegularExpressionValidator {
+                                                regularExpression: /^[0-9:]{0,5}$/
+                                            }
+                                            maximumLength: 5
+                                            clip: true
+                                            onVisibleChanged: {
+                                                if (visible) {
+                                                    const initText = root.formatEditableTime(row.jamatRaw);
+                                                    jamatInput._formatting = true;
+                                                    jamatInput.text = initText;
+                                                    jamatInput._prevText = initText;
+                                                    jamatInput._formatting = false;
+                                                    jamatInput.forceActiveFocus();
+                                                    jamatInput.selectAll();
+                                                }
+                                            }
+                                            onTextEdited: {
+                                                if (jamatInput._formatting)
+                                                    return;
+                                                const fmt = root.formatTimeInput(jamatInput.text, jamatInput._prevText, root.use12Hour);
+                                                if (fmt !== jamatInput.text) {
+                                                    jamatInput._formatting = true;
+                                                    jamatInput.text = fmt;
+                                                    jamatInput.cursorPosition = fmt.length;
+                                                    jamatInput._formatting = false;
+                                                }
+                                                jamatInput._prevText = jamatInput.text;
+                                            }
+                                            Keys.onReturnPressed: root.finishInlineEdit(row.modelData, jamatInput.text, true)
+                                            Keys.onEnterPressed: root.finishInlineEdit(row.modelData, jamatInput.text, true)
+                                            Keys.onEscapePressed: root.finishInlineEdit(row.modelData, jamatInput.text, false)
+                                            onEditingFinished: {
+                                                if (row.isEditingRow)
+                                                    root.finishInlineEdit(row.modelData, jamatInput.text, true);
+                                            }
                                         }
 
                                         MouseArea {
-                                            id: plusMouse
+                                            id: jamatMouse
 
                                             anchors.fill: parent
+                                            visible: !row.isEditingRow
                                             hoverEnabled: true
-                                            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-                                            enabled: root.liveFetch && row.hasJamat && row.remOffset < 0
-                                            onClicked: root.adjustReminder(row.modelData, 1)
+                                            cursorShape: Qt.PointingHandCursor
+                                            enabled: root.liveFetch
+                                            onClicked: root.beginInlineEdit(row.modelData)
+                                        }
+                                    }
+                                }
+
+                                // Reminder stepper (- / offset / +), values clamped to [-60, 0]
+                                Item {
+                                    width: 78
+                                    height: 22
+                                    anchors.verticalCenter: parent.verticalCenter
+
+                                    Rectangle {
+                                        visible: !row.isOptional
+                                        anchors.fill: parent
+                                        radius: 6
+                                        color: row.remOffset < 0
+                                            ? root.withAlpha(root.primaryColor, 0.14)
+                                            : root.withAlpha(root.surfaceContainerColor, 0.85)
+                                        border.width: 1
+                                        border.color: row.remOffset < 0
+                                            ? root.withAlpha(root.primaryColor, 0.38)
+                                            : root.withAlpha(root.borderColor, 0.65)
+                                        opacity: row.hasJamat ? 1.0 : 0.4
+
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 21
+                                            height: parent.height
+                                            radius: 6
+                                            color: minusMouse.containsMouse && minusMouse.enabled
+                                                ? root.withAlpha(root.primaryColor, 0.22)
+                                                : "transparent"
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "−"
+                                                color: minusMouse.enabled ? root.textColor : root.withAlpha(root.subtextColor, 0.4)
+                                                font.family: root.fontFamily
+                                                font.pixelSize: 13
+                                                font.weight: Font.Bold
+                                            }
+
+                                            MouseArea {
+                                                id: minusMouse
+
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                enabled: root.liveFetch && row.hasJamat && row.remOffset > -60
+                                                onClicked: root.adjustReminder(row.modelData, -1)
+                                            }
+                                        }
+
+                                        Text {
+                                            anchors.centerIn: parent
+                                            text: row.remOffset === 0 ? "0" : (row.remOffset + "m")
+                                            color: row.remOffset < 0 ? root.primaryColor : root.subtextColor
+                                            font.family: root.fontFamily
+                                            font.pixelSize: 10
+                                            font.weight: row.remOffset < 0 ? Font.Bold : Font.Medium
+                                        }
+
+                                        Rectangle {
+                                            anchors.right: parent.right
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 21
+                                            height: parent.height
+                                            radius: 6
+                                            color: plusMouse.containsMouse && plusMouse.enabled
+                                                ? root.withAlpha(root.primaryColor, 0.22)
+                                                : "transparent"
+
+                                            Text {
+                                                anchors.centerIn: parent
+                                                text: "+"
+                                                color: plusMouse.enabled ? root.textColor : root.withAlpha(root.subtextColor, 0.4)
+                                                font.family: root.fontFamily
+                                                font.pixelSize: 12
+                                                font.weight: Font.Bold
+                                            }
+
+                                            MouseArea {
+                                                id: plusMouse
+
+                                                anchors.fill: parent
+                                                hoverEnabled: true
+                                                cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                                                enabled: root.liveFetch && row.hasJamat && row.remOffset < 0
+                                                onClicked: root.adjustReminder(row.modelData, 1)
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
 
-                        Rectangle {
-                            visible: !root.hasTimings
-                            anchors.right: parent.right
-                            anchors.rightMargin: 10
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: root.showJamat ? 120 : 52
-                            height: 10
-                            radius: 5
-                            color: root.withAlpha(root.subtextColor, 0.35)
+                            Rectangle {
+                                visible: !root.hasTimings
+                                anchors.right: parent.right
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: root.showJamat ? 120 : 52
+                                height: 10
+                                radius: 5
+                                color: root.withAlpha(root.subtextColor, 0.35)
+                            }
                         }
                     }
                 }
